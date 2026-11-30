@@ -42,7 +42,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="8dp"
-            android:text="Se extraerá el texto del archivo seleccionado."
+            android:text="Se conservarán el texto y las ilustraciones del libro."
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="13sp" />
 
@@ -103,7 +103,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="El texto está listo para guardar."
+            android:text="El libro está listo para leer."
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="13sp" />
 

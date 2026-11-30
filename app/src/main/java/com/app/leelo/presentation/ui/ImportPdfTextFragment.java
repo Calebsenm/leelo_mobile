@@ -13,18 +13,17 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
 import com.app.leelo.R;
+import com.app.leelo.data.PdfBookExtractor;
 import com.app.leelo.domain.repository.TextRepository;
 import com.app.leelo.domain.model.Text;
 import com.google.android.material.button.MaterialButton;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
-import com.tom_roush.pdfbox.pdmodel.PDDocument;
-import com.tom_roush.pdfbox.text.PDFTextStripper;
 import java.io.InputStream;
+import java.io.File;
 import java.time.LocalDate;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import com.app.leelo.presentation.ui.MainActivity;
-import com.app.leelo.presentation.ui.TextFragment;
+import java.util.UUID;
 
 public class ImportPdfTextFragment extends Fragment {
 
@@ -35,6 +34,7 @@ public class ImportPdfTextFragment extends Fragment {
     private MaterialButton saveButton;
     private Uri selectedPdfUri;
     private String extractedText;
+    private File imageDirectory;
     private TextRepository repository;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static boolean pdfBoxInitialized = false;
@@ -97,34 +97,37 @@ public class ImportPdfTextFragment extends Fragment {
 
     private void processPdf(Uri uri) {
         showState(State.PROCESSING);
+        File booksDirectory = new File(requireContext().getFilesDir(), "pdf-books");
+        imageDirectory = new File(booksDirectory, UUID.randomUUID().toString());
+        File pendingImageDirectory = imageDirectory;
+        android.content.Context appContext = requireContext().getApplicationContext();
+        androidx.fragment.app.FragmentActivity activity = requireActivity();
 
         executor.execute(() -> {
-            try (InputStream inputStream = requireContext().getContentResolver().openInputStream(uri)) {
+            try (InputStream inputStream = appContext.getContentResolver().openInputStream(uri)) {
                 if (inputStream == null) {
                     throw new Exception("No se puede leer el archivo");
                 }
 
-                extractedText = extractTextFromPdf(inputStream);
+                String content = PdfBookExtractor.extract(inputStream, pendingImageDirectory);
 
-                if (extractedText == null || extractedText.trim().isEmpty()) {
-                    throw new Exception("El PDF no contiene texto legible");
-                }
-
-                requireActivity().runOnUiThread(this::onPdfProcessed);
+                activity.runOnUiThread(() -> {
+                    if (!isAdded()) {
+                        return;
+                    }
+                    extractedText = content;
+                    onPdfProcessed();
+                });
 
             } catch (Exception e) {
-                requireActivity().runOnUiThread(() -> onError(e.getMessage()));
+                deleteDirectory(pendingImageDirectory);
+                activity.runOnUiThread(() -> {
+                    if (isAdded()) {
+                        onError(e.getMessage());
+                    }
+                });
             }
         });
-    }
-
-    private String extractTextFromPdf(InputStream inputStream) {
-        try (PDDocument document = PDDocument.load(inputStream)) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            return stripper.getText(document).trim();
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private void onPdfProcessed() {
@@ -152,9 +155,29 @@ public class ImportPdfTextFragment extends Fragment {
                 Toast.makeText(requireContext(), "Texto guardado", Toast.LENGTH_SHORT).show();
                 navigateToHome();
             } else {
+                deleteDirectory(imageDirectory);
                 Toast.makeText(requireContext(), "Error al guardar", Toast.LENGTH_SHORT).show();
             }
         }));
+    }
+
+    private void deleteDirectory(File directory) {
+        if (directory == null || !directory.isDirectory()) {
+            return;
+        }
+        File[] files = directory.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile()) {
+                    if (!file.delete()) {
+                        Log.w("ImportPdfText", "No se pudo eliminar una ilustración temporal");
+                    }
+                }
+            }
+        }
+        if (!directory.delete()) {
+            Log.w("ImportPdfText", "No se pudo eliminar la carpeta temporal de ilustraciones");
+        }
     }
 
     private String generateFileName() {
