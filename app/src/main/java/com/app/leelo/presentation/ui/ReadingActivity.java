@@ -7,6 +7,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.BitmapFactory;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.text.Layout;
@@ -25,6 +26,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.RadioButton;
@@ -45,6 +47,7 @@ import com.app.leelo.domain.model.Word;
 import com.app.leelo.domain.repository.TextRepository;
 import com.app.leelo.domain.repository.WordRepository;
 import com.app.leelo.util.ReadingPreferences;
+import com.app.leelo.util.HybridBookContent;
 import com.app.leelo.util.AppExecutors;
 import com.app.leelo.util.TextPaginationUtils;
 import com.app.leelo.util.ThemeManager;
@@ -55,6 +58,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
+import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -62,11 +66,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.io.File;
+import org.json.JSONException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class ReadingActivity extends AppCompatActivity {
 
     private static final int PAGE_CONTENT_PADDING_DP = 40;
+    private static final String STATE_TEXT_ONLY_MODE = "text_only_mode";
+    private static final String IMAGE_PAGE_PREFIX = "\u0001pdf-image:";
     private ViewPager2 viewPager;
     private MaterialToolbar toolbar;
     private TextView pageIndicator;
@@ -83,6 +91,8 @@ public class ReadingActivity extends AppCompatActivity {
     private long textId;
     private String title;
     private boolean isDataLoaded = false;
+    private boolean textOnlyMode = false;
+    private boolean hasIllustrations = false;
     private float currentTextSize = 16f;
     private TextView previewText;
     private ReadingPreferences readingPrefs;
@@ -106,6 +116,9 @@ public class ReadingActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_reading);
         applySystemBarInsets(findViewById(R.id.readingRoot));
+        if (savedInstanceState != null) {
+            textOnlyMode = savedInstanceState.getBoolean(STATE_TEXT_ONLY_MODE, false);
+        }
 
         textRepository = TextRepository.RepositoryProvider.getInstance(this);
         wordRepository = WordRepository.RepositoryProvider.getInstance(this);
@@ -132,6 +145,12 @@ public class ReadingActivity extends AppCompatActivity {
         }
 
         loadSavedWordsOnce();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putBoolean(STATE_TEXT_ONLY_MODE, textOnlyMode);
+        super.onSaveInstanceState(outState);
     }
 
     private void loadSavedWordsOnce() {
@@ -207,12 +226,42 @@ public class ReadingActivity extends AppCompatActivity {
                 currentTextSize,
                 useSerif ? Typeface.SERIF : Typeface.SANS_SERIF
         );
+        final List<HybridBookContent.Block> contentBlocks;
+        try {
+            contentBlocks = HybridBookContent.decode(fullText);
+        } catch (JSONException e) {
+            android.widget.Toast.makeText(this, "No se pudo abrir el contenido del libro", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        hasIllustrations = false;
+        for (HybridBookContent.Block block : contentBlocks) {
+            if (block.isImage()) {
+                hasIllustrations = true;
+                break;
+            }
+        }
         final int generation = paginationGeneration.incrementAndGet();
+        final boolean onlyText = textOnlyMode;
 
         // StaticLayout over a complete imported book is expensive. Keep it off the UI
         // thread so swipes and the word tooltip remain responsive.
         executors.diskIO().execute(() -> {
-            List<String> paginatedPages = TextPaginationUtils.paginateText(fullText, metrics);
+            List<String> paginatedPages = new ArrayList<>();
+            StringBuilder textRun = new StringBuilder();
+            for (HybridBookContent.Block block : contentBlocks) {
+                if (block.isImage()) {
+                    appendPaginatedText(paginatedPages, textRun, metrics);
+                    if (!onlyText) {
+                        paginatedPages.add(IMAGE_PAGE_PREFIX + block.imagePath);
+                    }
+                } else {
+                    if (textRun.length() > 0) {
+                        textRun.append("\n\n");
+                    }
+                    textRun.append(block.text);
+                }
+            }
+            appendPaginatedText(paginatedPages, textRun, metrics);
             runOnUiThread(() -> {
                 if (generation != paginationGeneration.get() || !fullText.equals(loadedContent)) {
                     return;
@@ -241,6 +290,54 @@ public class ReadingActivity extends AppCompatActivity {
                 isDataLoaded = true;
             });
         });
+    }
+
+    private void appendPaginatedText(
+            List<String> pages,
+            StringBuilder textRun,
+            TextPaginationUtils.PageMetrics metrics
+    ) {
+        if (textRun.length() > 0) {
+            pages.addAll(TextPaginationUtils.paginateText(textRun.toString(), metrics));
+            textRun.setLength(0);
+        }
+    }
+
+    private void showImageDialog(String imagePath) {
+        File imageFile = new File(getFilesDir(), imagePath);
+        if (!imageFile.isFile()) {
+            android.widget.Toast.makeText(this, "No se encontró la ilustración", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        ImageView imageView = new ImageView(this);
+        imageView.setBackgroundColor(android.graphics.Color.BLACK);
+        imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        imageView.setImageBitmap(decodeImage(imageFile));
+        imageView.setOnClickListener(view -> dialog.dismiss());
+        dialog.setContentView(imageView);
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            );
+        }
+    }
+
+    private android.graphics.Bitmap decodeImage(File imageFile) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(imageFile.getAbsolutePath(), options);
+        options.inSampleSize = 1;
+        while (options.outWidth / options.inSampleSize > 1600
+                || options.outHeight / options.inSampleSize > 2000) {
+            options.inSampleSize *= 2;
+        }
+        options.inJustDecodeBounds = false;
+        return BitmapFactory.decodeFile(imageFile.getAbsolutePath(), options);
     }
 
     private void restoreSavedPageIfNeeded() {
@@ -433,15 +530,22 @@ public class ReadingActivity extends AppCompatActivity {
         MaterialButton fontSans = dialogView.findViewById(R.id.buttonFontSans);
         MaterialButton themeLight = dialogView.findViewById(R.id.buttonThemeLight);
         MaterialButton themeDark = dialogView.findViewById(R.id.buttonThemeDark);
+        View readingModeSection = dialogView.findViewById(R.id.readingModeSection);
+        SwitchMaterial illustrationsSwitch = dialogView.findViewById(R.id.switchIllustrations);
 
         final float[] pendingTextSize = {currentTextSize};
         final boolean[] pendingSerif = {useSerif};
         final boolean[] pendingDark = {themeManager.isDarkMode()};
+        final boolean[] pendingIllustrations = {!textOnlyMode};
 
         fontSizeSlider.setValue(pendingTextSize[0]);
         updatePreview(previewText, pendingTextSize[0], pendingSerif[0]);
         markSelection(fontSerif, fontSans, pendingSerif[0]);
         markSelection(themeLight, themeDark, !pendingDark[0]);
+        readingModeSection.setVisibility(hasIllustrations ? View.VISIBLE : View.GONE);
+        illustrationsSwitch.setChecked(pendingIllustrations[0]);
+        illustrationsSwitch.setOnCheckedChangeListener((button, checked) ->
+                pendingIllustrations[0] = checked);
 
         fontSizeSlider.addOnChangeListener((slider, value, fromUser) -> {
             pendingTextSize[0] = value;
@@ -470,7 +574,12 @@ public class ReadingActivity extends AppCompatActivity {
                 .setTitle("Ajustes de lectura")
                 .setView(dialogView)
                 .setPositiveButton("Aplicar", (dialog, which) ->
-                        applyReadingPreferences(pendingTextSize[0], pendingSerif[0], pendingDark[0]))
+                        applyReadingPreferences(
+                                pendingTextSize[0],
+                                pendingSerif[0],
+                                pendingDark[0],
+                                pendingIllustrations[0]
+                        ))
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
@@ -496,9 +605,15 @@ public class ReadingActivity extends AppCompatActivity {
         other.setTextColor(onSurface);
     }
 
-    private void applyReadingPreferences(float textSize, boolean serif, boolean dark) {
+    private void applyReadingPreferences(float textSize, boolean serif, boolean dark, boolean showIllustrations) {
         currentTextSize = textSize;
         useSerif = serif;
+        boolean newTextOnlyMode = !showIllustrations;
+        boolean modeChanged = textOnlyMode != newTextOnlyMode;
+        if (modeChanged && viewPager != null) {
+            savedCurrentPage = viewPager.getCurrentItem() + 1;
+        }
+        textOnlyMode = newTextOnlyMode;
         readingPrefs.setTextSize(textSize);
         readingPrefs.setSerif(serif);
 
@@ -1101,7 +1216,12 @@ public class ReadingActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull PageViewHolder holder, int position) {
-            holder.bind(getStyledPage(position), textSize, useSerif);
+            String page = pages.get(position);
+            if (page.startsWith(IMAGE_PAGE_PREFIX)) {
+                holder.bindImage(page.substring(IMAGE_PAGE_PREFIX.length()));
+            } else {
+                holder.bind(getStyledPage(position), textSize, useSerif);
+            }
         }
 
         @Override
@@ -1164,13 +1284,21 @@ public class ReadingActivity extends AppCompatActivity {
 
         static class PageViewHolder extends RecyclerView.ViewHolder {
             private final TextView pageText;
+            private final ImageView pageImage;
             private final ReadingActivity activity;
 
             public PageViewHolder(@NonNull View itemView, ReadingActivity activity) {
                 super(itemView);
                 this.activity = activity;
                 pageText = itemView.findViewById(R.id.pageText);
+                pageImage = itemView.findViewById(R.id.pageImage);
                 pageText.setMovementMethod(LinkMovementMethod.getInstance());
+                pageImage.setOnClickListener(view -> {
+                    Object path = pageImage.getTag();
+                    if (path instanceof String) {
+                        activity.showImageDialog((String) path);
+                    }
+                });
 
                 GestureDetector focusDetector = new GestureDetector(itemView.getContext(),
                         new GestureDetector.SimpleOnGestureListener() {
@@ -1191,9 +1319,20 @@ public class ReadingActivity extends AppCompatActivity {
             }
 
             public void bind(CharSequence text, float textSize, boolean useSerif) {
+                pageImage.setVisibility(View.GONE);
+                pageText.setVisibility(View.VISIBLE);
                 pageText.setTypeface(useSerif ? Typeface.SERIF : Typeface.SANS_SERIF);
                 pageText.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize);
                 pageText.setText(text);
+            }
+
+            public void bindImage(String path) {
+                pageText.setVisibility(View.GONE);
+                pageImage.setVisibility(View.VISIBLE);
+                pageImage.setTag(path);
+                pageImage.setImageBitmap(activity.decodeImage(
+                        new File(activity.getFilesDir(), path)
+                ));
             }
 
             public void updateTextSize(float textSize) {

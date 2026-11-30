@@ -12,19 +12,35 @@
     android:paddingBottom="32dp"
     android:scrollbars="none">
 
-    <TextView
-        android:id="@+id/pageText"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:breakStrategy="high_quality"
-        android:fontFamily="serif"
-        android:includeFontPadding="false"
-        android:lineSpacingExtra="0dp"
-        android:lineSpacingMultiplier="1.6"
-        android:maxWidth="560dp"
-        android:textAlignment="viewStart"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="16sp" />
+        android:layout_height="match_parent">
+
+        <TextView
+            android:id="@+id/pageText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:breakStrategy="high_quality"
+            android:fontFamily="serif"
+            android:includeFontPadding="false"
+            android:lineSpacingExtra="0dp"
+            android:lineSpacingMultiplier="1.6"
+            android:maxWidth="560dp"
+            android:textAlignment="viewStart"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/pageImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:adjustViewBounds="true"
+            android:contentDescription="Ilustración del libro; toca para ampliar"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
+    </FrameLayout>
 
 </androidx.core.widget.NestedScrollView>
