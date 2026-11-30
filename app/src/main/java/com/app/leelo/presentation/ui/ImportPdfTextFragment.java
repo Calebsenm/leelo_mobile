@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+import android.provider.OpenableColumns;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
@@ -21,6 +22,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import java.io.InputStream;
 import java.io.File;
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.UUID;
@@ -181,14 +183,42 @@ public class ImportPdfTextFragment extends Fragment {
     }
 
     private String generateFileName() {
-        String name = selectedPdfUri != null ? selectedPdfUri.getLastPathSegment() : "PDF Extraído";
-        if (name != null && name.contains("/")) {
-            name = name.substring(name.lastIndexOf("/") + 1);
+        String name = null;
+        if (selectedPdfUri != null) {
+            try (android.database.Cursor cursor = requireContext().getContentResolver().query(
+                    selectedPdfUri,
+                    new String[]{OpenableColumns.DISPLAY_NAME},
+                    null,
+                    null,
+                    null
+            )) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int columnIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (columnIndex >= 0) {
+                        name = cursor.getString(columnIndex);
+                    }
+                }
+            } catch (RuntimeException e) {
+                Log.w("ImportPdfText", "No se pudo leer el nombre del PDF", e);
+            }
         }
-        if (name == null) name = "PDF Extraído";
-        return name.replaceAll("[^a-zA-Z0-9\\s\\-_]", "").trim().isEmpty() 
-                ? "PDF Extraído" 
-                : name.replaceAll("[^a-zA-Z0-9\\s\\-_]", "").trim();
+
+        if (name == null || name.trim().isEmpty()) {
+            name = selectedPdfUri != null ? selectedPdfUri.getLastPathSegment() : null;
+        }
+        if (name == null) {
+            return "PDF Extraído";
+        }
+
+        name = name.trim();
+        int separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (separator >= 0) {
+            name = name.substring(separator + 1);
+        }
+        if (name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            name = name.substring(0, name.length() - 4).trim();
+        }
+        return name.isEmpty() ? "PDF Extraído" : name;
     }
 
     private void navigateToHome() {
