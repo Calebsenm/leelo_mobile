@@ -69,4 +69,16 @@
         app:layout_anchor="@id/toolbar"
         app:layout_anchorGravity="center" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/focusModeExitButton"
+        style="@style/Widget.Leelo.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="12dp"
+        android:contentDescription="Cambiar al modo profundo"
+        android:text="Profundo"
+        android:visibility="gone" />
+
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

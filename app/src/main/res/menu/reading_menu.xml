@@ -8,5 +8,10 @@
         app:iconTint="?attr/colorOnSurface"
         android:title="Configuración"
         app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_reading_mode"
+        android:title="Enfoque"
+        app:showAsAction="always|withText" />
         
 </menu>

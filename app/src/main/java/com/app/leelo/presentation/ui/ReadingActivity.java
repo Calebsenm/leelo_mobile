@@ -84,6 +84,7 @@ public class ReadingActivity extends AppCompatActivity {
     private MaterialToolbar toolbar;
     private TextView pageIndicator;
     private TextView textTitle;
+    private MaterialButton focusModeExitButton;
     private boolean isFocusMode = false;
     private boolean titleVisibleOnPage = false;
     private boolean useSerif = true;
@@ -115,6 +116,7 @@ public class ReadingActivity extends AppCompatActivity {
     private final AppExecutors executors = AppExecutors.getInstance();
     private final AtomicInteger paginationGeneration = new AtomicInteger();
     private TextToSpeech textToSpeech;
+    private PopupWindow focusTranslationPopup;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -130,6 +132,7 @@ public class ReadingActivity extends AppCompatActivity {
         readingPrefs = ReadingPreferences.getInstance(this);
         aiPrefs = AiPreferences.getInstance(this);
         themeManager = ThemeManager.getInstance(this);
+        isFocusMode = readingPrefs.isFocusMode();
         useSerif = readingPrefs.isSerif();
         textToSpeech = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
@@ -142,6 +145,8 @@ public class ReadingActivity extends AppCompatActivity {
 
         initViews();
         setupToolbar(title);
+        applyChromeVisibility();
+        updateReadingModeMenuItem();
 
         if (textId != -1) {
             loadTextData();
@@ -280,7 +285,9 @@ public class ReadingActivity extends AppCompatActivity {
                 pages.addAll(paginatedPages);
 
                 if (adapter == null) {
-                    adapter = new PageAdapter(pages, currentTextSize, useSerif, savedWordsState, this);
+                    adapter = new PageAdapter(
+                            pages, currentTextSize, useSerif, savedWordsState, this, isFocusMode
+                    );
                     viewPager.setAdapter(adapter);
 
                     viewPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
@@ -390,7 +397,7 @@ public class ReadingActivity extends AppCompatActivity {
         }
     }
 
-    /** A single tap in the middle of the page is the only focus-mode gesture. */
+    /** A centered page tap also toggles focus mode when it is not selecting a word. */
     private void handleReaderTap(float x, float y, View source) {
         if (System.currentTimeMillis() - lastWordClickAt < 500L) {
             return;
@@ -417,10 +424,20 @@ public class ReadingActivity extends AppCompatActivity {
             return;
         }
         isFocusMode = enabled;
+        readingPrefs.setFocusMode(enabled);
+        updateReadingModeMenuItem();
+        if (adapter != null) {
+            adapter.setFocusMode(enabled);
+        }
+        if (focusTranslationPopup != null) {
+            focusTranslationPopup.dismiss();
+            focusTranslationPopup = null;
+        }
 
         int duration = shouldReduceMotion() ? 0 : 120;
         fadeView(toolbar, !enabled, duration);
         fadeView(pageIndicator, !enabled, duration);
+        fadeView(focusModeExitButton, enabled, duration);
         if (titleVisibleOnPage) {
             fadeView(textTitle, !enabled, duration);
         }
@@ -431,6 +448,7 @@ public class ReadingActivity extends AppCompatActivity {
         setViewVisibility(toolbar, show);
         setViewVisibility(pageIndicator, show);
         setViewVisibility(textTitle, show && titleVisibleOnPage);
+        setViewVisibility(focusModeExitButton, isFocusMode);
     }
 
     private void setViewVisibility(View view, boolean visible) {
@@ -510,6 +528,8 @@ public class ReadingActivity extends AppCompatActivity {
         toolbar = findViewById(R.id.toolbar);
         pageIndicator = findViewById(R.id.pageIndicator);
         textTitle = findViewById(R.id.textTitle);
+        focusModeExitButton = findViewById(R.id.focusModeExitButton);
+        focusModeExitButton.setOnClickListener(v -> setFocusMode(false));
     }
 
     private void setupToolbar(String title) {
@@ -522,11 +542,29 @@ public class ReadingActivity extends AppCompatActivity {
                 showReadingSettingsDialog();
                 return true;
             }
+            if (item.getItemId() == R.id.action_reading_mode) {
+                setFocusMode(!isFocusMode);
+                return true;
+            }
             return false;
         });
+        updateReadingModeMenuItem();
 
         if (textTitle != null && title != null) {
             textTitle.setText(title);
+        }
+    }
+
+    private void updateReadingModeMenuItem() {
+        if (toolbar == null) {
+            return;
+        }
+        android.view.MenuItem modeItem = toolbar.getMenu().findItem(R.id.action_reading_mode);
+        if (modeItem != null) {
+            modeItem.setTitle(isFocusMode ? "Profundo" : "Enfoque");
+            modeItem.setContentDescription(isFocusMode
+                    ? "Cambiar al modo profundo"
+                    : "Cambiar al modo enfoque");
         }
     }
 
@@ -646,6 +684,18 @@ public class ReadingActivity extends AppCompatActivity {
     }
 
     private void showWordDialog(String selectedWord, View anchorView, android.text.style.ClickableSpan clickedSpan) {
+        if (isFocusMode) {
+            int[] anchorLocation = getWordAnchor(anchorView, clickedSpan);
+            showFocusTranslationPopup(
+                    selectedWord,
+                    anchorLocation[0],
+                    anchorLocation[1],
+                    anchorLocation[2],
+                    anchorLocation[3]
+            );
+            return;
+        }
+
         String wordKey = normalizeWordKey(selectedWord);
         Word.State currentState = savedWordsState.get(wordKey);
         String currentMeaning = savedWordsMeaning.get(wordKey);
@@ -663,6 +713,128 @@ public class ReadingActivity extends AppCompatActivity {
                 anchorLocation[2],
                 anchorLocation[3]
         );
+    }
+
+    private void showFocusTranslationPopup(
+            String word,
+            int anchorX,
+            int anchorY,
+            int anchorWidth,
+            int anchorHeight
+    ) {
+        if (focusTranslationPopup != null) {
+            focusTranslationPopup.dismiss();
+        }
+
+        View popupView = LayoutInflater.from(this).inflate(R.layout.popup_focus_translation, null);
+        TextView wordText = popupView.findViewById(R.id.focusTranslationWord);
+        TextView translationText = popupView.findViewById(R.id.focusTranslationText);
+        wordText.setText(word);
+        translationText.setText(aiPrefs.hasApiKey() ? "Traduciendo…" : "Configura la IA para traducir.");
+
+        Rect visibleFrame = new Rect();
+        getWindow().getDecorView().getWindowVisibleDisplayFrame(visibleFrame);
+        int popupWidth = Math.min(
+                dpToPx(260),
+                Math.max(1, visibleFrame.width() - dpToPx(32))
+        );
+        PopupWindow popupWindow = new PopupWindow(
+                popupView,
+                popupWidth,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                true
+        );
+        popupWindow.setElevation(dpToPx(4));
+        popupWindow.setOutsideTouchable(true);
+        popupWindow.setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        );
+        focusTranslationPopup = popupWindow;
+        popupWindow.setOnDismissListener(() -> {
+            if (focusTranslationPopup == popupWindow) {
+                focusTranslationPopup = null;
+            }
+        });
+
+        int[] popupPosition = getFocusTranslationPopupPosition(
+                popupView, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
+        );
+        popupWindow.showAtLocation(
+                getWindow().getDecorView(),
+                Gravity.TOP | Gravity.START,
+                popupPosition[0],
+                popupPosition[1]
+        );
+
+        if (!aiPrefs.hasApiKey()) {
+            return;
+        }
+
+        executors.diskIO().execute(() -> AiDictionaryClient.fetch(
+                word,
+                aiPrefs.getApiKey(),
+                aiPrefs.getModel(),
+                aiPrefs.getEndpoint(),
+                result -> runOnUiThread(() -> {
+                    if (!popupWindow.isShowing()) {
+                        return;
+                    }
+                    String translation = result == null || result.translationEs == null
+                            ? "" : result.translationEs.trim();
+                    translationText.setText(translation.isEmpty()
+                            ? "No se encontró una traducción."
+                            : translation);
+                    popupView.post(() -> {
+                        if (!popupWindow.isShowing()) {
+                            return;
+                        }
+                        int[] updatedPosition = getFocusTranslationPopupPosition(
+                                popupView, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
+                        );
+                        popupWindow.update(
+                                updatedPosition[0],
+                                updatedPosition[1],
+                                popupWidth,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                        );
+                    });
+                })
+        ));
+    }
+
+    private int[] getFocusTranslationPopupPosition(
+            View popupView,
+            int popupWidth,
+            int anchorX,
+            int anchorY,
+            int anchorWidth,
+            int anchorHeight
+    ) {
+        View rootView = getWindow().getDecorView();
+        Rect visibleFrame = new Rect();
+        rootView.getWindowVisibleDisplayFrame(visibleFrame);
+        popupView.measure(
+                View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        );
+
+        int screenMargin = dpToPx(12);
+        int popupHeight = popupView.getMeasuredHeight();
+        int localAnchorX = anchorX - visibleFrame.left;
+        int localAnchorY = anchorY - visibleFrame.top;
+        int x = localAnchorX + (anchorWidth - popupWidth) / 2;
+        x = Math.max(screenMargin, Math.min(
+                x,
+                visibleFrame.width() - popupWidth - screenMargin
+        ));
+
+        int aboveY = localAnchorY - popupHeight - dpToPx(8);
+        int belowY = localAnchorY + anchorHeight + dpToPx(8);
+        int maxY = Math.max(screenMargin, visibleFrame.height() - popupHeight - screenMargin);
+        int y = aboveY >= screenMargin ? aboveY : belowY;
+        y = Math.max(screenMargin, Math.min(y, maxY));
+
+        return new int[]{x + visibleFrame.left, y + visibleFrame.top};
     }
 
     private int[] getWordAnchor(View view, android.text.style.ClickableSpan clickedSpan) {
@@ -1216,6 +1388,10 @@ public class ReadingActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (focusTranslationPopup != null) {
+            focusTranslationPopup.dismiss();
+            focusTranslationPopup = null;
+        }
         if (textToSpeech != null) {
             textToSpeech.stop();
             textToSpeech.shutdown();
@@ -1231,16 +1407,28 @@ public class ReadingActivity extends AppCompatActivity {
         private final LruCache<Integer, CharSequence> styledPageCache;
         private float textSize;
         private boolean useSerif;
+        private boolean focusMode;
 
         public PageAdapter(List<String> pages, float textSize, boolean useSerif,
-                           Map<String, Word.State> wordStates, ReadingActivity activity) {
+                           Map<String, Word.State> wordStates, ReadingActivity activity,
+                           boolean focusMode) {
             this.pages = pages;
             this.textSize = textSize;
             this.useSerif = useSerif;
             this.activity = activity;
+            this.focusMode = focusMode;
             this.wordStates.putAll(wordStates);
             this.styledPageCache = new LruCache<>(Math.max(6, Math.min(pages.size(), 30)));
             setHasStableIds(true);
+        }
+
+        public void setFocusMode(boolean focusMode) {
+            if (this.focusMode == focusMode) {
+                return;
+            }
+            this.focusMode = focusMode;
+            styledPageCache.evictAll();
+            notifyVisiblePagesChanged("reading_mode");
         }
 
         public void setTextSize(float textSize) {
@@ -1273,7 +1461,7 @@ public class ReadingActivity extends AppCompatActivity {
             this.wordStates.clear();
             this.wordStates.putAll(wordStates);
 
-            if (changedWords.isEmpty()) {
+            if (changedWords.isEmpty() || focusMode) {
                 return;
             }
 
@@ -1406,7 +1594,9 @@ public class ReadingActivity extends AppCompatActivity {
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 );
 
-                int backgroundColor = backgroundColorForState(activity, state);
+                int backgroundColor = focusMode
+                        ? android.graphics.Color.TRANSPARENT
+                        : backgroundColorForState(activity, state);
                 if (backgroundColor != android.graphics.Color.TRANSPARENT) {
                     spannable.setSpan(
                             new WordHighlightSpan(

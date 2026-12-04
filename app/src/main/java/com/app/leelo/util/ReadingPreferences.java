@@ -8,6 +8,7 @@ public class ReadingPreferences {
     private static final String PREFS_NAME = "leelo_reading_prefs";
     private static final String KEY_TEXT_SIZE = "text_size";
     private static final String KEY_SERIF = "use_serif";
+    private static final String KEY_FOCUS_MODE = "focus_mode";
     private static final float DEFAULT_TEXT_SIZE = 16f;
 
     private static volatile ReadingPreferences instance;
@@ -43,5 +44,13 @@ public class ReadingPreferences {
 
     public void setSerif(boolean useSerif) {
         prefs.edit().putBoolean(KEY_SERIF, useSerif).apply();
+    }
+
+    public boolean isFocusMode() {
+        return prefs.getBoolean(KEY_FOCUS_MODE, false);
+    }
+
+    public void setFocusMode(boolean focusMode) {
+        prefs.edit().putBoolean(KEY_FOCUS_MODE, focusMode).apply();
     }
 }
