@@ -5,7 +5,8 @@ public class Word {
     public enum State {
         NEW(1),
         LEARNING(2),
-        LEARNED(3);
+        LEARNED(3),
+        IGNORED(4);
 
         private final int value;
         State(int value) {

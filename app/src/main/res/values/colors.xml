@@ -13,6 +13,13 @@
     <color name="state_learning">#FF63635F</color>
     <color name="state_learned">#FFB2B2AC</color>
 
+    <!-- Reading mode: exactly two word highlights.
+         word_not_added_bg = color 1: words not added yet.
+         word_learning_bg  = color 2: words being learned.
+         Learned and ignored words carry no color. -->
+    <color name="word_not_added_bg">#FFD5FFFF</color>
+    <color name="word_learning_bg">#FFF5E1A9</color>
+
     <!-- Backwards-compatible aliases. They now resolve to neutral values. -->
     <color name="gold">@color/accent</color>
     <color name="white">@color/paper</color>

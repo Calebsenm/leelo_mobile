@@ -215,6 +215,13 @@ public class WordsFragment extends Fragment {
                         stateLabel = "Aprendiendo";
                         break;
                     case LEARNED:
+                        stateColor = itemView.getContext().getColor(R.color.state_learned);
+                        stateLabel = "Aprendida";
+                        break;
+                    case IGNORED:
+                        stateColor = itemView.getContext().getColor(R.color.ink_muted);
+                        stateLabel = "Ignorada";
+                        break;
                     default:
                         stateColor = itemView.getContext().getColor(R.color.state_learned);
                         stateLabel = "Aprendida";

@@ -15,8 +15,11 @@ public interface WordRepository {
     LiveData<Integer> getCountByState(Word.State state);
 
     void insertWord(Word word, OnOperationCallback callback);
+    void saveWord(Word word, OnOperationCallback callback);
     void updateWord(Word word, OnOperationCallback callback);
+    void updateWordState(long id, Word.State state, OnOperationCallback callback);
     void deleteWord(long id, OnOperationCallback callback);
+    void deleteWordByText(String word, OnOperationCallback callback);
     boolean wordExistsSync(String word);
 
     interface OnOperationCallback {

@@ -87,6 +87,16 @@
                 android:text="Aprendida"
                 android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp" />
+
+            <RadioButton
+                android:id="@+id/radioIgnored"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:buttonTint="@color/accent"
+                android:text="Ignorada"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="13sp" />
         </RadioGroup>
 
         <com.google.android.material.button.MaterialButton

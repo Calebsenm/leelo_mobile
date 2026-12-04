@@ -4,10 +4,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
-import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.text.Layout;
@@ -17,6 +19,7 @@ import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
+import android.text.style.ReplacementSpan;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -63,9 +66,11 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.io.File;
 import org.json.JSONException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -99,7 +104,7 @@ public class ReadingActivity extends AppCompatActivity {
     private AiPreferences aiPrefs;
     private final Map<String, Word.State> savedWordsState = new HashMap<>();
     private final Map<String, String> savedWordsMeaning = new HashMap<>();
-    private boolean isSavingWord = false;
+    private int pendingWordWrites = 0;
     private String loadedContent;
     private boolean hasRestoredSavedPage = false;
     private int savedCurrentPage = 1;
@@ -155,7 +160,7 @@ public class ReadingActivity extends AppCompatActivity {
 
     private void loadSavedWordsOnce() {
         wordRepository.getAllWords().observe(this, words -> {
-            if (isSavingWord) {
+            if (pendingWordWrites > 0) {
                 return;
             }
 
@@ -171,6 +176,10 @@ public class ReadingActivity extends AppCompatActivity {
 
                     String key = normalizeWordKey(rawWord);
                     if (key.isEmpty()) {
+                        continue;
+                    }
+
+                    if (savedWordsState.containsKey(key)) {
                         continue;
                     }
 
@@ -702,6 +711,7 @@ public class ReadingActivity extends AppCompatActivity {
         MaterialButton actionSpeak = popupView.findViewById(R.id.actionSpeak);
         MaterialButton actionLearning = popupView.findViewById(R.id.actionLearning);
         MaterialButton actionLearned = popupView.findViewById(R.id.actionLearned);
+        MaterialButton actionIgnored = popupView.findViewById(R.id.actionIgnored);
         MaterialButton previewActionButton = popupView.findViewById(R.id.previewActionButton);
         TextView previewDictionaryLink = popupView.findViewById(R.id.previewDictionaryLink);
 
@@ -741,6 +751,13 @@ public class ReadingActivity extends AppCompatActivity {
 
         actionQuickAdd.setVisibility(wordExists ? View.GONE : View.VISIBLE);
         wordStateActions.setVisibility(wordExists ? View.VISIBLE : View.GONE);
+        actionRemove.setVisibility(wordExists ? View.VISIBLE : View.GONE);
+        if (!wordExists) {
+            LinearLayout.LayoutParams learningParams =
+                    (LinearLayout.LayoutParams) actionLearning.getLayoutParams();
+            learningParams.setMarginStart(0);
+            actionLearning.setLayoutParams(learningParams);
+        }
         actionSpeak.setOnClickListener(v -> speakWord(selectedWord));
         actionQuickAdd.setOnClickListener(v -> {
             saveWordToDatabase(wordKey, TextUtils.join("\n", resolvedMeanings), Word.State.NEW);
@@ -756,20 +773,35 @@ public class ReadingActivity extends AppCompatActivity {
             markButtonSelected(actionLearning, R.color.accent);
             markButtonDeselected(actionRemove);
             markButtonDeselected(actionLearned);
-            saveWordToDatabase(wordKey, currentMeaning, Word.State.LEARNING);
+            markButtonDeselected(actionIgnored);
+            saveWordToDatabase(wordKey, TextUtils.join("\n", resolvedMeanings), Word.State.LEARNING);
+            popupWindow.dismiss();
         });
 
         actionLearned.setOnClickListener(v -> {
             markButtonSelected(actionLearned, R.color.state_learned);
             markButtonDeselected(actionRemove);
             markButtonDeselected(actionLearning);
-            saveWordToDatabase(wordKey, currentMeaning, Word.State.LEARNED);
+            markButtonDeselected(actionIgnored);
+            saveWordToDatabase(wordKey, TextUtils.join("\n", resolvedMeanings), Word.State.LEARNED);
+            popupWindow.dismiss();
+        });
+
+        actionIgnored.setOnClickListener(v -> {
+            markButtonSelected(actionIgnored, R.color.ink_muted);
+            markButtonDeselected(actionRemove);
+            markButtonDeselected(actionLearning);
+            markButtonDeselected(actionLearned);
+            saveWordToDatabase(wordKey, TextUtils.join("\n", resolvedMeanings), Word.State.IGNORED);
+            popupWindow.dismiss();
         });
 
         if (currentState == Word.State.LEARNING) {
             markButtonSelected(actionLearning, R.color.accent);
         } else if (currentState == Word.State.LEARNED) {
             markButtonSelected(actionLearned, R.color.state_learned);
+        } else if (currentState == Word.State.IGNORED) {
+            markButtonSelected(actionIgnored, R.color.ink_muted);
         }
 
         previewActionButton.setOnClickListener(v -> {
@@ -802,17 +834,20 @@ public class ReadingActivity extends AppCompatActivity {
         int popupHeight = popupView.getMeasuredHeight();
         int screenMargin = dpToPx(16);
 
-        int x = anchorX + (anchorWidth - popupWidth) / 2;
+        int localAnchorX = anchorX - visibleFrame.left;
+        int localAnchorY = anchorY - visibleFrame.top;
+        int x = localAnchorX + (anchorWidth - popupWidth) / 2;
         x = Math.max(screenMargin, Math.min(x, screenWidth - popupWidth - screenMargin));
 
-        int preferredAboveY = anchorY - popupHeight - dpToPx(12);
-        int fallbackBelowY = anchorY + anchorHeight + dpToPx(12);
-        int y = preferredAboveY >= screenMargin
-                ? preferredAboveY
-                : Math.min(fallbackBelowY, screenHeight - popupHeight - screenMargin);
+        int preferredAboveY = localAnchorY - popupHeight - dpToPx(12);
+        int fallbackBelowY = localAnchorY + anchorHeight + dpToPx(12);
+        int maxY = Math.max(screenMargin, screenHeight - popupHeight - screenMargin);
+        int y = preferredAboveY >= screenMargin ? preferredAboveY : fallbackBelowY;
+        y = Math.max(screenMargin, Math.min(y, maxY));
+        int popupScreenX = x + visibleFrame.left;
 
         popupWindow.showAtLocation(rootView, Gravity.TOP | Gravity.START,
-                x + visibleFrame.left, y + visibleFrame.top);
+                popupScreenX, y + visibleFrame.top);
 
         if (!wordExists && aiPrefs.isAiMode() && !aiPrefs.getApiKey().isEmpty()) {
             String apiKey = aiPrefs.getApiKey();
@@ -835,6 +870,36 @@ public class ReadingActivity extends AppCompatActivity {
                         previewEmptyText.setVisibility(View.GONE);
                         previewMeaningsContainer.setVisibility(View.VISIBLE);
                         bindAiPreview(previewMeaningsContainer, result);
+                        actionQuickAdd.setVisibility(View.GONE);
+                        wordStateActions.setVisibility(View.VISIBLE);
+                        popupView.post(() -> {
+                            if (!popupWindow.isShowing()) {
+                                return;
+                            }
+                            popupView.measure(
+                                    View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.AT_MOST),
+                                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                            );
+                            int expandedHeight = popupView.getMeasuredHeight();
+                            int expandedAboveY = localAnchorY - expandedHeight - dpToPx(12);
+                            int expandedBelowY = localAnchorY + anchorHeight + dpToPx(12);
+                            int expandedMaxY = Math.max(
+                                    screenMargin,
+                                    screenHeight - expandedHeight - screenMargin
+                            );
+                            int expandedY = expandedAboveY >= screenMargin
+                                    ? expandedAboveY : expandedBelowY;
+                            expandedY = Math.max(
+                                    screenMargin,
+                                    Math.min(expandedY, expandedMaxY)
+                            );
+                            popupWindow.update(
+                                    popupScreenX,
+                                    expandedY + visibleFrame.top,
+                                    popupWidth,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                            );
+                        });
                     })));
         }
     }
@@ -858,6 +923,7 @@ public class ReadingActivity extends AppCompatActivity {
         MaterialButton deleteWordButton = dialogView.findViewById(R.id.deleteWordButton);
         RadioButton radioLearning = dialogView.findViewById(R.id.radioLearning);
         RadioButton radioLearned = dialogView.findViewById(R.id.radioLearned);
+        RadioButton radioIgnored = dialogView.findViewById(R.id.radioIgnored);
 
         selectedWordText.setText(selectedWord);
 
@@ -872,11 +938,12 @@ public class ReadingActivity extends AppCompatActivity {
 
         addMeaningButton.setOnClickListener(v -> addMeaningInput(meaningInputsContainer, ""));
 
-        if (currentState == Word.State.LEARNING) {
-            radioLearning.setChecked(true);
-        } else if (currentState == Word.State.LEARNED) {
+        if (currentState == Word.State.LEARNED) {
             radioLearned.setChecked(true);
+        } else if (currentState == Word.State.IGNORED) {
+            radioIgnored.setChecked(true);
         } else {
+            // LEARNING, NEW and words not saved yet default to "Aprendiendo".
             radioLearning.setChecked(true);
         }
 
@@ -892,10 +959,13 @@ public class ReadingActivity extends AppCompatActivity {
             String meaning = collectMeanings(meaningInputsContainer);
             Word.State state = Word.State.LEARNING;
 
-            if (radioLearning.isChecked()) {
-                state = Word.State.LEARNING;
-            } else if (radioLearned.isChecked()) {
+            if (radioLearned.isChecked()) {
                 state = Word.State.LEARNED;
+            } else if (radioIgnored.isChecked()) {
+                state = Word.State.IGNORED;
+            } else {
+                // radioLearning (and anything else) = aprendiendo
+                state = Word.State.LEARNING;
             }
 
             saveWordToDatabase(wordKey, meaning, state);
@@ -924,50 +994,49 @@ public class ReadingActivity extends AppCompatActivity {
     }
 
     private void saveWordToDatabase(String word, String meaning, Word.State state) {
-        isSavingWord = true;
-
-        boolean wasAlreadySaved = savedWordsState.containsKey(word);
-
-        savedWordsState.put(word, state);
-        savedWordsMeaning.put(word, meaning);
-
-        if (adapter != null) {
-            adapter.updateWords(new HashMap<>(savedWordsState));
-        }
+        pendingWordWrites++;
 
         Word wordObj = new Word();
         wordObj.setWord(word);
         wordObj.setMeaning(meaning);
         wordObj.setState(state);
 
-        if (wasAlreadySaved) {
-            wordRepository.getWordByText(word).observe(this, existingWord -> {
-                if (existingWord != null && existingWord.getId() != null) {
-                    existingWord.setMeaning(meaning);
-                    existingWord.setState(state);
-                    wordRepository.updateWord(existingWord, (success, id) -> isSavingWord = false);
-                }
-            });
-        } else {
-            wordRepository.insertWord(wordObj, (success, id) -> isSavingWord = false);
-        }
+        wordRepository.saveWord(wordObj, (success, id) -> {
+            pendingWordWrites = Math.max(0, pendingWordWrites - 1);
+            if (success) {
+                savedWordsState.put(word, state);
+                savedWordsMeaning.put(word, meaning);
+            } else {
+                android.widget.Toast.makeText(
+                        this,
+                        "No se pudo guardar la palabra.",
+                        android.widget.Toast.LENGTH_SHORT
+                ).show();
+            }
+
+            if (pendingWordWrites == 0 && adapter != null) {
+                adapter.updateWords(new HashMap<>(savedWordsState));
+            }
+        });
     }
 
     private void deleteWordFromDatabase(String word) {
-        isSavingWord = true;
-
-        savedWordsState.remove(word);
-        savedWordsMeaning.remove(word);
-
-        if (adapter != null) {
-            adapter.updateWords(new HashMap<>(savedWordsState));
-        }
-
-        wordRepository.getWordByText(word).observe(this, w -> {
-            if (w != null && w.getId() != null) {
-                wordRepository.deleteWord(w.getId(), (success, id) -> isSavingWord = false);
+        pendingWordWrites++;
+        wordRepository.deleteWordByText(word, (success, id) -> {
+            pendingWordWrites = Math.max(0, pendingWordWrites - 1);
+            if (success) {
+                savedWordsState.remove(word);
+                savedWordsMeaning.remove(word);
             } else {
-                isSavingWord = false;
+                android.widget.Toast.makeText(
+                        this,
+                        "No se pudo eliminar la palabra.",
+                        android.widget.Toast.LENGTH_SHORT
+                ).show();
+            }
+
+            if (pendingWordWrites == 0 && adapter != null) {
+                adapter.updateWords(new HashMap<>(savedWordsState));
             }
         });
     }
@@ -1187,10 +1256,69 @@ public class ReadingActivity extends AppCompatActivity {
         }
 
         public void updateWords(Map<String, Word.State> wordStates) {
+            Set<String> changedWords = new HashSet<>();
+            for (Map.Entry<String, Word.State> entry : this.wordStates.entrySet()) {
+                if (highlightCategory(entry.getValue())
+                        != highlightCategory(wordStates.get(entry.getKey()))) {
+                    changedWords.add(entry.getKey());
+                }
+            }
+            for (Map.Entry<String, Word.State> entry : wordStates.entrySet()) {
+                if (!this.wordStates.containsKey(entry.getKey())
+                        && highlightCategory(entry.getValue()) != NOT_ADDED_HIGHLIGHT) {
+                    changedWords.add(entry.getKey());
+                }
+            }
+
             this.wordStates.clear();
             this.wordStates.putAll(wordStates);
-            styledPageCache.evictAll();
-            notifyVisiblePagesChanged("word_state");
+
+            if (changedWords.isEmpty()) {
+                return;
+            }
+
+            int center = activity.viewPager.getCurrentItem();
+            for (int position = 0; position < pages.size(); position++) {
+                String page = pages.get(position);
+                if (page.startsWith(IMAGE_PAGE_PREFIX) || !containsAnyWord(page, changedWords)) {
+                    continue;
+                }
+                styledPageCache.remove(position);
+                if (position >= Math.max(0, center - 1)
+                        && position <= Math.min(getItemCount() - 1, center + 1)) {
+                    notifyItemChanged(position, "word_state");
+                }
+            }
+        }
+
+        private static final int NO_HIGHLIGHT = 0;
+        private static final int NOT_ADDED_HIGHLIGHT = 1;
+        private static final int LEARNING_HIGHLIGHT = 2;
+
+        private static int highlightCategory(Word.State state) {
+            if (state == Word.State.LEARNED || state == Word.State.IGNORED) {
+                return NO_HIGHLIGHT;
+            }
+            return state == Word.State.LEARNING ? LEARNING_HIGHLIGHT : NOT_ADDED_HIGHLIGHT;
+        }
+
+        private static boolean containsAnyWord(String text, Set<String> words) {
+            int index = 0;
+            while (index < text.length()) {
+                if (!Character.isLetter(text.charAt(index))) {
+                    index++;
+                    continue;
+                }
+
+                int start = index;
+                while (index < text.length() && Character.isLetter(text.charAt(index))) {
+                    index++;
+                }
+                if (words.contains(normalizeWordKey(text.substring(start, index)))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void notifyVisiblePagesChanged(String payload) {
@@ -1272,14 +1400,108 @@ public class ReadingActivity extends AppCompatActivity {
 
                 Word.State state = wordStates.get(cleanWord);
                 spannable.setSpan(
-                        new WordClickableSpan(activity, cleanWord, state),
+                        new WordClickableSpan(activity, cleanWord),
                         start,
                         index,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 );
+
+                int backgroundColor = backgroundColorForState(activity, state);
+                if (backgroundColor != android.graphics.Color.TRANSPARENT) {
+                    spannable.setSpan(
+                            new WordHighlightSpan(
+                                    backgroundColor,
+                                    activity.dpToPx(1),
+                                    activity.dpToPx(1),
+                                    activity.dpToPx(3)
+                            ),
+                            start,
+                            index,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    );
+                }
             }
 
             return spannable;
+        }
+
+        /**
+         * Reading-mode word colours. Exactly two highlights are used:
+         * <ul>
+         *   <li>color 1 ({@code word_not_added_bg}): words not added yet
+         *       (no saved word, or saved but not in learning);</li>
+         *   <li>color 2 ({@code word_learning_bg}): words being learned;</li>
+         *   <li>no color: learned words and ignored words.</li>
+         * </ul>
+         */
+        private static int backgroundColorForState(ReadingActivity activity, Word.State state) {
+            int category = highlightCategory(state);
+            if (category == NO_HIGHLIGHT) {
+                return android.graphics.Color.TRANSPARENT;
+            }
+            if (category == LEARNING_HIGHLIGHT) {
+                return ContextCompat.getColor(activity, R.color.word_learning_bg);
+            }
+            return ContextCompat.getColor(activity, R.color.word_not_added_bg);
+        }
+
+        private static final class WordHighlightSpan extends ReplacementSpan {
+            private final float horizontalPadding;
+            private final float verticalPadding;
+            private final float cornerRadius;
+            private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            private WordHighlightSpan(
+                    int backgroundColor,
+                    float horizontalPadding,
+                    float verticalPadding,
+                    float cornerRadius
+            ) {
+                this.horizontalPadding = horizontalPadding;
+                this.verticalPadding = verticalPadding;
+                this.cornerRadius = cornerRadius;
+                backgroundPaint.setColor(backgroundColor);
+            }
+
+            @Override
+            public int getSize(
+                    Paint paint,
+                    CharSequence text,
+                    int start,
+                    int end,
+                    Paint.FontMetricsInt fontMetrics
+            ) {
+                return (int) Math.ceil(paint.measureText(text, start, end));
+            }
+
+            @Override
+            public void draw(
+                    Canvas canvas,
+                    CharSequence text,
+                    int start,
+                    int end,
+                    float x,
+                    int top,
+                    int baseline,
+                    int bottom,
+                    Paint paint
+            ) {
+                float textWidth = paint.measureText(text, start, end);
+                Paint.FontMetricsInt fontMetrics = paint.getFontMetricsInt();
+                float backgroundTop = baseline + fontMetrics.ascent - verticalPadding;
+                float backgroundBottom = baseline + fontMetrics.descent + verticalPadding;
+
+                canvas.drawRoundRect(
+                        x - horizontalPadding,
+                        backgroundTop,
+                        x + textWidth + horizontalPadding,
+                        backgroundBottom,
+                        cornerRadius,
+                        cornerRadius,
+                        backgroundPaint
+                );
+                canvas.drawText(text, start, end, x, baseline, paint);
+            }
         }
 
         static class PageViewHolder extends RecyclerView.ViewHolder {
@@ -1293,6 +1515,7 @@ public class ReadingActivity extends AppCompatActivity {
                 pageText = itemView.findViewById(R.id.pageText);
                 pageImage = itemView.findViewById(R.id.pageImage);
                 pageText.setMovementMethod(LinkMovementMethod.getInstance());
+                pageText.setHighlightColor(android.graphics.Color.TRANSPARENT);
                 pageImage.setOnClickListener(view -> {
                     Object path = pageImage.getTag();
                     if (path instanceof String) {
@@ -1343,12 +1566,10 @@ public class ReadingActivity extends AppCompatActivity {
         private static class WordClickableSpan extends ClickableSpan {
             private final ReadingActivity activity;
             private final String word;
-            private final Word.State state;
 
-            private WordClickableSpan(ReadingActivity activity, String word, Word.State state) {
+            private WordClickableSpan(ReadingActivity activity, String word) {
                 this.activity = activity;
                 this.word = word;
-                this.state = state;
             }
 
             @Override
@@ -1360,13 +1581,12 @@ public class ReadingActivity extends AppCompatActivity {
             @Override
             public void updateDrawState(@NonNull TextPaint ds) {
                 super.updateDrawState(ds);
+                // No underline: word status is shown with background colours only
+                // (color 1 = not added, color 2 = learning, no color = learned/ignored).
                 ds.setUnderlineText(false);
                 android.util.TypedValue tv = new android.util.TypedValue();
                 activity.getTheme().resolveAttribute(com.google.android.material.R.attr.colorOnSurface, tv, true);
                 ds.setColor(tv.data);
-                if (state == null || state == Word.State.LEARNING) {
-                    ds.setUnderlineText(true);
-                }
             }
         }
     }

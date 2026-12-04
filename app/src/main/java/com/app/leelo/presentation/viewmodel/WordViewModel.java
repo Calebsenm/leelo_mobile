@@ -85,20 +85,11 @@ public class  WordViewModel extends ViewModel {
 
     public void updateWordState(long id, Word.State newState) {
         isLoading.setValue(true);
-        
-        getWordByIdLive(id).observeForever(word -> {
-            if (word != null) {
-                word.setState(newState);
-                repository.updateWord(word, (success, id1) -> {
-                    isLoading.postValue(false);
-                    if (!success) error.postValue("Error al actualizar el estado");
-                });
-            }
-        });
-    }
 
-    private LiveData<Word> getWordByIdLive(long id) {
-        return repository.getWordById(id);
+        repository.updateWordState(id, newState, (success, updatedId) -> {
+            isLoading.postValue(false);
+            if (!success) error.postValue("Error al actualizar el estado");
+        });
     }
 
     public void deleteWord(long id) {

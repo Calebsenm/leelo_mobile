@@ -62,57 +62,6 @@
                 app:icon="@drawable/baseline_add"
                 app:iconPadding="0dp" />
 
-            <LinearLayout
-                android:id="@+id/wordStateActions"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:visibility="gone">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/actionRemove"
-                    style="@style/Widget.Leelo.TextButton"
-                    android:layout_width="32dp"
-                    android:layout_height="36dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:text="×"
-                    android:textSize="17sp"
-                    android:contentDescription="Eliminar palabra" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/actionLearning"
-                    style="@style/Widget.Leelo.OutlinedButton"
-                    android:layout_width="32dp"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="4dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:text="A"
-                    android:textSize="12sp"
-                    android:contentDescription="Marcar como aprendiendo" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/actionLearned"
-                    style="@style/Widget.Leelo.OutlinedButton"
-                    android:layout_width="32dp"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="4dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:text="✓"
-                    android:textSize="14sp"
-                    android:contentDescription="Marcar como aprendida" />
-            </LinearLayout>
         </LinearLayout>
 
         <TextView
@@ -131,6 +80,82 @@
             android:layout_marginTop="8dp"
             android:orientation="vertical"
             android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/wordStateActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/actionRemove"
+                style="@style/Widget.Leelo.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Eliminar palabra"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="Eliminar"
+                android:textSize="10sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/actionLearning"
+                style="@style/Widget.Leelo.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:contentDescription="Marcar como aprendiendo"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="Aprendiendo"
+                android:textSize="10sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/actionLearned"
+                style="@style/Widget.Leelo.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:contentDescription="Marcar como aprendida"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="Aprendida"
+                android:textSize="10sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/actionIgnored"
+                style="@style/Widget.Leelo.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:contentDescription="Marcar como ignorada"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="Ignorada"
+                android:textSize="10sp" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"

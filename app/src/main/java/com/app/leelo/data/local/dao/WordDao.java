@@ -42,8 +42,14 @@ public interface WordDao {
     @Update
     int update(WordEntity word);
 
+    @Query("UPDATE words SET meaning = :meaning, state = :state, updated_at = :updatedAt WHERE word = :word")
+    int updateByText(String word, String meaning, int state, long updatedAt);
+
     @Query("DELETE FROM words WHERE id = :id")
     int deleteById(long id);
+
+    @Query("DELETE FROM words WHERE word = :word")
+    int deleteByText(String word);
 
     @Query("SELECT EXISTS(SELECT 1 FROM words WHERE word = :word)")
     boolean wordExists(String word);
