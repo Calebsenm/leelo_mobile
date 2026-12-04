@@ -1,7 +1,6 @@
 package com.app.leelo.data;
 
 import android.graphics.Bitmap;
-
 import com.app.leelo.util.HybridBookContent;
 import com.tom_roush.pdfbox.contentstream.operator.Operator;
 import com.tom_roush.pdfbox.cos.COSBase;
