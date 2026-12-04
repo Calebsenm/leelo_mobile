@@ -67,6 +67,8 @@ public final class PdfBookExtractor {
         private PositionedPdfStripper(File imageDirectory, Set<String> seenImages) throws IOException {
             this.imageDirectory = imageDirectory;
             this.seenImages = seenImages;
+            setSpacingTolerance(0.4f);
+            setAverageCharTolerance(0.25f);
         }
 
         @Override
