@@ -71,14 +71,16 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/focusModeExitButton"
-        style="@style/Widget.Leelo.OutlinedButton"
-        android:layout_width="wrap_content"
-        android:layout_height="40dp"
+        style="@style/Widget.Material3.Button.IconButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="top|end"
         android:layout_marginTop="4dp"
-        android:layout_marginEnd="12dp"
-        android:contentDescription="Cambiar al modo profundo"
-        android:text="Profundo"
-        android:visibility="gone" />
+        android:layout_marginEnd="8dp"
+        android:contentDescription="Salir del modo enfoque"
+        android:tooltipText="Salir del modo enfoque"
+        android:visibility="gone"
+        app:icon="@drawable/ic_focus_mode_exit"
+        app:iconTint="?attr/colorOnSurface" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

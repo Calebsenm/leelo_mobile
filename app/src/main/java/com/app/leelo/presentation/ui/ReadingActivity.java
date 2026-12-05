@@ -54,8 +54,8 @@ import com.app.leelo.util.HybridBookContent;
 import com.app.leelo.util.AppExecutors;
 import com.app.leelo.util.TextPaginationUtils;
 import com.app.leelo.util.ThemeManager;
-import com.app.leelo.util.AiDictionaryClient;
-import com.app.leelo.util.AiPreferences;
+import com.app.leelo.util.OfflineMlKitTranslator;
+import com.app.leelo.util.TranslationPreferences;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -102,7 +102,8 @@ public class ReadingActivity extends AppCompatActivity {
     private float currentTextSize = 16f;
     private TextView previewText;
     private ReadingPreferences readingPrefs;
-    private AiPreferences aiPrefs;
+    private TranslationPreferences translationPrefs;
+    private OfflineMlKitTranslator offlineTranslator;
     private final Map<String, Word.State> savedWordsState = new HashMap<>();
     private final Map<String, String> savedWordsMeaning = new HashMap<>();
     private int pendingWordWrites = 0;
@@ -130,7 +131,8 @@ public class ReadingActivity extends AppCompatActivity {
         textRepository = TextRepository.RepositoryProvider.getInstance(this);
         wordRepository = WordRepository.RepositoryProvider.getInstance(this);
         readingPrefs = ReadingPreferences.getInstance(this);
-        aiPrefs = AiPreferences.getInstance(this);
+        translationPrefs = TranslationPreferences.getInstance(this);
+        offlineTranslator = new OfflineMlKitTranslator();
         themeManager = ThemeManager.getInstance(this);
         isFocusMode = readingPrefs.isFocusMode();
         useSerif = readingPrefs.isSerif();
@@ -561,9 +563,12 @@ public class ReadingActivity extends AppCompatActivity {
         }
         android.view.MenuItem modeItem = toolbar.getMenu().findItem(R.id.action_reading_mode);
         if (modeItem != null) {
-            modeItem.setTitle(isFocusMode ? "Profundo" : "Enfoque");
+            modeItem.setTitle(isFocusMode ? "Extenso" : "Enfoque");
+            modeItem.setIcon(isFocusMode
+                    ? R.drawable.ic_focus_mode_exit
+                    : R.drawable.ic_focus_mode);
             modeItem.setContentDescription(isFocusMode
-                    ? "Cambiar al modo profundo"
+                    ? "Cambiar al modo extenso"
                     : "Cambiar al modo enfoque");
         }
     }
@@ -729,8 +734,10 @@ public class ReadingActivity extends AppCompatActivity {
         View popupView = LayoutInflater.from(this).inflate(R.layout.popup_focus_translation, null);
         TextView wordText = popupView.findViewById(R.id.focusTranslationWord);
         TextView translationText = popupView.findViewById(R.id.focusTranslationText);
+        MaterialButton downloadButton = popupView.findViewById(R.id.focusTranslationDownload);
         wordText.setText(word);
-        translationText.setText(aiPrefs.hasApiKey() ? "Traduciendo…" : "Configura la IA para traducir.");
+        translationText.setText("Traduciendo…");
+        downloadButton.setVisibility(View.GONE);
 
         Rect visibleFrame = new Rect();
         getWindow().getDecorView().getWindowVisibleDisplayFrame(visibleFrame);
@@ -766,40 +773,108 @@ public class ReadingActivity extends AppCompatActivity {
                 popupPosition[1]
         );
 
-        if (!aiPrefs.hasApiKey()) {
-            return;
-        }
+        String sourceLang = translationPrefs.getLearnedLanguage();
+        String targetLang = translationPrefs.getResolvedTargetLanguage();
 
-        executors.diskIO().execute(() -> AiDictionaryClient.fetch(
-                word,
-                aiPrefs.getApiKey(),
-                aiPrefs.getModel(),
-                aiPrefs.getEndpoint(),
-                result -> runOnUiThread(() -> {
-                    if (!popupWindow.isShowing()) {
-                        return;
+        // Modo enfoque: traduccion offline con ML Kit. Funciona sin internet una vez descargado el modelo.
+        requestFocusOfflineTranslation(
+                popupWindow, popupView, translationText, downloadButton,
+                word, sourceLang, targetLang, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
+        );
+
+        downloadButton.setOnClickListener(v -> {
+            downloadButton.setEnabled(false);
+            translationText.setText("Descargando modelo…");
+            downloadFocusModels(sourceLang, targetLang, () -> {
+                if (!popupWindow.isShowing()) {
+                    return;
+                }
+                downloadButton.setVisibility(View.GONE);
+                downloadButton.setEnabled(true);
+                requestFocusOfflineTranslation(
+                        popupWindow, popupView, translationText, downloadButton,
+                        word, sourceLang, targetLang, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
+                );
+            }, () -> {
+                if (!popupWindow.isShowing()) {
+                    return;
+                }
+                translationText.setText("No se pudo descargar el modelo.");
+                downloadButton.setVisibility(View.VISIBLE);
+                downloadButton.setEnabled(true);
+            });
+        });
+    }
+
+    private interface SimpleCallback {
+        void run();
+    }
+
+    private void downloadFocusModels(String sourceLang, String targetLang,
+                                     SimpleCallback onSuccess, SimpleCallback onError) {
+        offlineTranslator.downloadLanguageModel(sourceLang, false, (okSource, errSource) ->
+                offlineTranslator.downloadLanguageModel(targetLang, false, (okTarget, errTarget) -> {
+                    if (okSource && okTarget) {
+                        onSuccess.run();
+                    } else {
+                        onError.run();
                     }
-                    String translation = result == null || result.translationEs == null
-                            ? "" : result.translationEs.trim();
+                }));
+    }
+
+    private void requestFocusOfflineTranslation(
+            PopupWindow popupWindow,
+            View popupView,
+            TextView translationText,
+            MaterialButton downloadButton,
+            String word,
+            String sourceLang,
+            String targetLang,
+            int popupWidth,
+            int anchorX,
+            int anchorY,
+            int anchorWidth,
+            int anchorHeight
+    ) {
+        offlineTranslator.translateOffline(word, sourceLang, targetLang, false, result -> {
+            if (!popupWindow.isShowing()) {
+                return;
+            }
+            switch (result.status) {
+                case SUCCESS: {
+                    String translation = result.translatedText == null ? "" : result.translatedText.trim();
                     translationText.setText(translation.isEmpty()
                             ? "No se encontró una traducción."
                             : translation);
-                    popupView.post(() -> {
-                        if (!popupWindow.isShowing()) {
-                            return;
-                        }
-                        int[] updatedPosition = getFocusTranslationPopupPosition(
-                                popupView, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
-                        );
-                        popupWindow.update(
-                                updatedPosition[0],
-                                updatedPosition[1],
-                                popupWidth,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                        );
-                    });
-                })
-        ));
+                    downloadButton.setVisibility(View.GONE);
+                    break;
+                }
+                case MODEL_MISSING:
+                    translationText.setText("Modelo offline no descargado.");
+                    downloadButton.setVisibility(View.VISIBLE);
+                    downloadButton.setEnabled(true);
+                    break;
+                case ERROR:
+                default:
+                    translationText.setText("No se encontró una traducción.");
+                    downloadButton.setVisibility(View.GONE);
+                    break;
+            }
+            popupView.post(() -> {
+                if (!popupWindow.isShowing()) {
+                    return;
+                }
+                int[] updatedPosition = getFocusTranslationPopupPosition(
+                        popupView, popupWidth, anchorX, anchorY, anchorWidth, anchorHeight
+                );
+                popupWindow.update(
+                        updatedPosition[0],
+                        updatedPosition[1],
+                        popupWidth,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+            });
+        });
     }
 
     private int[] getFocusTranslationPopupPosition(
@@ -886,6 +961,7 @@ public class ReadingActivity extends AppCompatActivity {
         MaterialButton actionIgnored = popupView.findViewById(R.id.actionIgnored);
         MaterialButton previewActionButton = popupView.findViewById(R.id.previewActionButton);
         TextView previewDictionaryLink = popupView.findViewById(R.id.previewDictionaryLink);
+        MaterialButton previewDownloadButton = popupView.findViewById(R.id.previewDownloadButton);
 
         PopupWindow popupWindow = new PopupWindow(
                 popupView,
@@ -899,11 +975,13 @@ public class ReadingActivity extends AppCompatActivity {
         popupWindow.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
 
         previewWordText.setText(selectedWord);
-        previewDictionaryLink.setVisibility(aiPrefs.isAiMode() ? View.GONE : View.VISIBLE);
+        previewDictionaryLink.setVisibility(View.VISIBLE);
+        previewDownloadButton.setVisibility(View.GONE);
 
         List<String> meanings = parseMeanings(currentMeaning);
         List<String> resolvedMeanings = new ArrayList<>(meanings);
-        if (wordExists && !meanings.isEmpty()) {
+        boolean hasSavedMeaning = wordExists && !meanings.isEmpty();
+        if (hasSavedMeaning) {
             previewEmptyText.setVisibility(View.GONE);
             previewMeaningsContainer.setVisibility(View.VISIBLE);
             bindMeaningsPreview(previewMeaningsContainer, meanings);
@@ -912,13 +990,7 @@ public class ReadingActivity extends AppCompatActivity {
             previewEmptyText.setVisibility(View.VISIBLE);
             previewMeaningsContainer.setVisibility(View.GONE);
             previewActionButton.setText("Agregar significado");
-            if (aiPrefs.isAiMode()) {
-                previewEmptyText.setText(aiPrefs.getApiKey().isEmpty()
-                        ? "Añade tu clave IA en Ajustes."
-                        : "Buscando con IA…");
-            } else {
-                previewEmptyText.setText("Sin significado guardado.");
-            }
+            previewEmptyText.setText("Buscando traducción offline…");
         }
 
         actionQuickAdd.setVisibility(wordExists ? View.GONE : View.VISIBLE);
@@ -1021,59 +1093,132 @@ public class ReadingActivity extends AppCompatActivity {
         popupWindow.showAtLocation(rootView, Gravity.TOP | Gravity.START,
                 popupScreenX, y + visibleFrame.top);
 
-        if (!wordExists && aiPrefs.isAiMode() && !aiPrefs.getApiKey().isEmpty()) {
-            String apiKey = aiPrefs.getApiKey();
-            String model = aiPrefs.getModel();
-            executors.diskIO().execute(() -> AiDictionaryClient.fetch(
-                    selectedWord, apiKey, model, aiPrefs.getEndpoint(), result ->
-                    runOnUiThread(() -> {
-                        if (!popupWindow.isShowing()) {
-                            return;
-                        }
-                        if (result == null) {
-                            previewEmptyText.setText("No se pudo consultar la IA. Puedes agregar el significado.");
-                            return;
-                        }
-                        resolvedMeanings.clear();
-                        resolvedMeanings.add(result.translationEs);
-                        if (!result.context.trim().isEmpty()) {
-                            resolvedMeanings.add(result.context);
-                        }
-                        previewEmptyText.setVisibility(View.GONE);
-                        previewMeaningsContainer.setVisibility(View.VISIBLE);
-                        bindAiPreview(previewMeaningsContainer, result);
-                        actionQuickAdd.setVisibility(View.GONE);
-                        wordStateActions.setVisibility(View.VISIBLE);
-                        popupView.post(() -> {
-                            if (!popupWindow.isShowing()) {
-                                return;
-                            }
-                            popupView.measure(
-                                    View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.AT_MOST),
-                                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                            );
-                            int expandedHeight = popupView.getMeasuredHeight();
-                            int expandedAboveY = localAnchorY - expandedHeight - dpToPx(12);
-                            int expandedBelowY = localAnchorY + anchorHeight + dpToPx(12);
-                            int expandedMaxY = Math.max(
-                                    screenMargin,
-                                    screenHeight - expandedHeight - screenMargin
-                            );
-                            int expandedY = expandedAboveY >= screenMargin
-                                    ? expandedAboveY : expandedBelowY;
-                            expandedY = Math.max(
-                                    screenMargin,
-                                    Math.min(expandedY, expandedMaxY)
-                            );
-                            popupWindow.update(
-                                    popupScreenX,
-                                    expandedY + visibleFrame.top,
-                                    popupWidth,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                            );
-                        });
-                    })));
+        if (!hasSavedMeaning) {
+            String sourceLang = translationPrefs.getLearnedLanguage();
+            String targetLang = translationPrefs.getResolvedTargetLanguage();
+
+            // Modo extenso (no enfoque): traduccion offline con ML Kit.
+            requestPreviewOfflineTranslation(
+                    popupWindow, popupView, previewEmptyText, previewMeaningsContainer,
+                    previewDownloadButton, actionQuickAdd, wordStateActions, resolvedMeanings,
+                    selectedWord, sourceLang, targetLang, popupWidth, localAnchorY, anchorHeight,
+                    screenMargin, screenHeight, popupScreenX, visibleFrame.top
+            );
+
+            previewDownloadButton.setOnClickListener(v -> {
+                previewDownloadButton.setEnabled(false);
+                previewEmptyText.setText("Descargando modelo…");
+                previewEmptyText.setVisibility(View.VISIBLE);
+                downloadOfflineModels(sourceLang, targetLang, () -> {
+                    if (!popupWindow.isShowing()) {
+                        return;
+                    }
+                    previewDownloadButton.setVisibility(View.GONE);
+                    previewDownloadButton.setEnabled(true);
+                    requestPreviewOfflineTranslation(
+                            popupWindow, popupView, previewEmptyText, previewMeaningsContainer,
+                            previewDownloadButton, actionQuickAdd, wordStateActions, resolvedMeanings,
+                            selectedWord, sourceLang, targetLang, popupWidth, localAnchorY, anchorHeight,
+                            screenMargin, screenHeight, popupScreenX, visibleFrame.top
+                    );
+                }, () -> {
+                    if (!popupWindow.isShowing()) {
+                        return;
+                    }
+                    previewEmptyText.setText("No se pudo descargar el modelo.");
+                    previewEmptyText.setVisibility(View.VISIBLE);
+                    previewDownloadButton.setVisibility(View.VISIBLE);
+                    previewDownloadButton.setEnabled(true);
+                });
+            });
         }
+    }
+
+    private void downloadOfflineModels(String sourceLang, String targetLang,
+                                      SimpleCallback onSuccess, SimpleCallback onError) {
+        offlineTranslator.downloadLanguageModel(sourceLang, false, (okSource, errSource) ->
+                offlineTranslator.downloadLanguageModel(targetLang, false, (okTarget, errTarget) -> {
+                    if (okSource && okTarget) {
+                        onSuccess.run();
+                    } else {
+                        onError.run();
+                    }
+                }));
+    }
+
+    private void requestPreviewOfflineTranslation(
+            PopupWindow popupWindow,
+            View popupView,
+            TextView previewEmptyText,
+            LinearLayout previewMeaningsContainer,
+            MaterialButton previewDownloadButton,
+            MaterialButton actionQuickAdd,
+            LinearLayout wordStateActions,
+            List<String> resolvedMeanings,
+            String selectedWord,
+            String sourceLang,
+            String targetLang,
+            int popupWidth,
+            int localAnchorY,
+            int anchorHeight,
+            int screenMargin,
+            int screenHeight,
+            int popupScreenX,
+            int visibleFrameTop
+    ) {
+        offlineTranslator.translateOffline(selectedWord, sourceLang, targetLang, false, result -> {
+            if (!popupWindow.isShowing()) {
+                return;
+            }
+            if (result.status == OfflineMlKitTranslator.Status.MODEL_MISSING) {
+                // Modelo offline no descargado: ofrecer boton claro "Descargar (~30 MB)".
+                previewEmptyText.setText("Modelo offline no descargado.");
+                previewEmptyText.setVisibility(View.VISIBLE);
+                previewMeaningsContainer.setVisibility(View.GONE);
+                previewDownloadButton.setText("Descargar paquete offline (~30 MB)");
+                previewDownloadButton.setVisibility(View.VISIBLE);
+                previewDownloadButton.setEnabled(true);
+            } else if (result.isSuccess()) {
+                String translation = result.translatedText == null ? "" : result.translatedText.trim();
+                if (translation.isEmpty()) {
+                    previewEmptyText.setText("No se encontró una traducción. Puedes agregar el significado.");
+                    previewEmptyText.setVisibility(View.VISIBLE);
+                    previewMeaningsContainer.setVisibility(View.GONE);
+                } else {
+                    // Traduccion offline instantanea + la guardas si quieres.
+                    resolvedMeanings.clear();
+                    resolvedMeanings.add(translation);
+                    previewEmptyText.setVisibility(View.GONE);
+                    previewMeaningsContainer.setVisibility(View.VISIBLE);
+                    bindMeaningsPreview(previewMeaningsContainer, resolvedMeanings);
+                    actionQuickAdd.setVisibility(View.GONE);
+                    wordStateActions.setVisibility(View.VISIBLE);
+                }
+                previewDownloadButton.setVisibility(View.GONE);
+            } else {
+                previewEmptyText.setText("No se pudo traducir offline. Puedes agregar el significado.");
+                previewEmptyText.setVisibility(View.VISIBLE);
+                previewMeaningsContainer.setVisibility(View.GONE);
+                previewDownloadButton.setVisibility(View.GONE);
+            }
+            popupView.post(() -> {
+                if (!popupWindow.isShowing()) {
+                    return;
+                }
+                popupView.measure(
+                        View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                );
+                int expandedHeight = popupView.getMeasuredHeight();
+                int expandedAboveY = localAnchorY - expandedHeight - dpToPx(12);
+                int expandedBelowY = localAnchorY + anchorHeight + dpToPx(12);
+                int expandedMaxY = Math.max(screenMargin, screenHeight - expandedHeight - screenMargin);
+                int expandedY = expandedAboveY >= screenMargin ? expandedAboveY : expandedBelowY;
+                expandedY = Math.max(screenMargin, Math.min(expandedY, expandedMaxY));
+                popupWindow.update(popupScreenX, expandedY + visibleFrameTop, popupWidth,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+            });
+        });
     }
 
     private void showWordEditorSheet(
@@ -1264,41 +1409,6 @@ public class ReadingActivity extends AppCompatActivity {
         tabs.launchUrl(this, Uri.parse(url));
     }
 
-    private void bindAiPreview(LinearLayout container, AiDictionaryClient.Result result) {
-        container.removeAllViews();
-        addAiLine(container, "En inglés", result.meaningEn);
-        addAiLine(container, "En español", result.translationEs);
-        addAiLine(container, "Contexto", result.context);
-    }
-
-    private void addAiLine(LinearLayout container, String label, String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return;
-        }
-
-        String text = label + "\n" + value;
-        SpannableString spannable = new SpannableString(text);
-        spannable.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),
-                0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-        TextView view = new TextView(this);
-        view.setText(spannable);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        view.setTextColor(resolveThemeColor());
-        view.setPadding(dpToPx(10), dpToPx(6), dpToPx(10), dpToPx(6));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(resolveThemeColor(com.google.android.material.R.attr.colorSurface));
-        background.setCornerRadius(dpToPx(6));
-        background.setStroke(dpToPx(1), resolveThemeColor(com.google.android.material.R.attr.colorOutline));
-        view.setBackground(background);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dpToPx(3);
-        view.setLayoutParams(params);
-        container.addView(view);
-    }
-
     private int resolveThemeColor() {
         return resolveThemeColor(com.google.android.material.R.attr.colorOnSurface);
     }
@@ -1391,6 +1501,9 @@ public class ReadingActivity extends AppCompatActivity {
         if (focusTranslationPopup != null) {
             focusTranslationPopup.dismiss();
             focusTranslationPopup = null;
+        }
+        if (offlineTranslator != null) {
+            offlineTranslator.closeAll();
         }
         if (textToSpeech != null) {
             textToSpeech.stop();
