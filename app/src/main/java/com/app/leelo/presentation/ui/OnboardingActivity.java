@@ -14,25 +14,36 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.app.leelo.R;
+import com.app.leelo.util.LanguageCatalog;
+import com.app.leelo.util.OfflineMlKitTranslator;
 import com.app.leelo.util.OnboardingPreferences;
 import com.app.leelo.util.ThemeManager;
+import com.app.leelo.util.TranslationPreferences;
 import com.google.android.material.button.MaterialButton;
 
-/** First-run introduction: three quiet screens with short, restrained transitions. */
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Primera ejecucion. Flujo: bienvenida -> leer -> elegir idioma a aprender + descargar
+ * paquete offline -> anadir textos. Sin IA ni claves API.
+ */
 public class OnboardingActivity extends AppCompatActivity {
 
     private static final int[] PAGES = {
             R.layout.onboarding_page_welcome,
             R.layout.onboarding_page_read,
-            R.layout.onboarding_page_modes,
-            R.layout.onboarding_page_add,
-            R.layout.onboarding_page_generate
+            R.layout.onboarding_page_language,
+            R.layout.onboarding_page_add
     };
 
     private FrameLayout pageContainer;
@@ -42,6 +53,13 @@ public class OnboardingActivity extends AppCompatActivity {
     private int current = 0;
     private boolean animating = false;
     private long duration = 130L;
+
+    private TranslationPreferences translationPrefs;
+    private OfflineMlKitTranslator offlineTranslator;
+
+    // Estado de la pagina de idioma (se rellena al inflarla).
+    private List<String> languageCodes = new ArrayList<>();
+    private boolean syncingSpinner = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,6 +71,9 @@ public class OnboardingActivity extends AppCompatActivity {
             return;
         }
 
+        translationPrefs = TranslationPreferences.getInstance(this);
+        offlineTranslator = new OfflineMlKitTranslator();
+
         setContentView(R.layout.activity_onboarding);
         duration = Settings.Global.getFloat(getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ? 0L : 130L;
@@ -61,7 +82,7 @@ public class OnboardingActivity extends AppCompatActivity {
         nextButton = findViewById(R.id.nextButton);
         pageIndicator = findViewById(R.id.pageIndicator);
         dots = new View[]{findViewById(R.id.dot1), findViewById(R.id.dot2),
-                findViewById(R.id.dot3), findViewById(R.id.dot4), findViewById(R.id.dot5)};
+                findViewById(R.id.dot3), findViewById(R.id.dot4)};
 
         nextButton.setOnClickListener(v -> {
             if (current == PAGES.length - 1) {
@@ -78,6 +99,9 @@ public class OnboardingActivity extends AppCompatActivity {
     private void showPage(int index, boolean animate) {
         View page = LayoutInflater.from(this).inflate(PAGES[index], pageContainer, false);
         View oldPage = pageContainer.getChildAt(0);
+
+        // Si es la pagina de idioma, poblar spinner + descarga.
+        setupLanguagePage(page);
 
         if (!animate || oldPage == null || duration == 0L) {
             pageContainer.removeAllViews();
@@ -129,6 +153,104 @@ public class OnboardingActivity extends AppCompatActivity {
         current = index;
     }
 
+    /** Pagina "Elige tu idioma": selector ML Kit + descarga del paquete offline. */
+    private void setupLanguagePage(View page) {
+        Spinner spinner = page.findViewById(R.id.languageSpinner);
+        if (spinner == null) {
+            return; // no es la pagina de idioma
+        }
+        MaterialButton downloadButton = page.findViewById(R.id.downloadLanguageButton);
+        TextView statusText = page.findViewById(R.id.downloadStatusText);
+
+        languageCodes = LanguageCatalog.supportedCodes();
+        List<String> labels = new ArrayList<>();
+        for (String code : languageCodes) {
+            labels.add(LanguageCatalog.label(code));
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.spinner_item, labels);
+        adapter.setDropDownViewResource(R.layout.spinner_item);
+
+        syncingSpinner = true;
+        spinner.setAdapter(adapter);
+
+        String saved = translationPrefs.getLearnedLanguage();
+        int selectedIndex = indexOfCode(saved);
+        if (selectedIndex < 0) {
+            selectedIndex = indexOfCode(TranslationPreferences.DEFAULT_LEARNED_LANGUAGE);
+        }
+        if (selectedIndex >= 0) {
+            spinner.setSelection(selectedIndex);
+        }
+        syncingSpinner = false;
+
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View itemView, int position, long id) {
+                if (syncingSpinner || position < 0 || position >= languageCodes.size()) {
+                    return;
+                }
+                String code = languageCodes.get(position);
+                translationPrefs.setLearnedLanguage(code);
+                if (statusText != null) {
+                    statusText.setText("Idioma elegido: " + LanguageCatalog.displayName(code)
+                            + ". Toca Descargar para tener traducción offline.");
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        if (downloadButton != null) {
+            downloadButton.setOnClickListener(v -> {
+                String code = spinner.getSelectedItemPosition() >= 0
+                        && spinner.getSelectedItemPosition() < languageCodes.size()
+                        ? languageCodes.get(spinner.getSelectedItemPosition())
+                        : translationPrefs.getLearnedLanguage();
+                String target = translationPrefs.getResolvedTargetLanguage();
+                translationPrefs.setLearnedLanguage(code);
+
+                downloadButton.setEnabled(false);
+                if (statusText != null) {
+                    statusText.setText("Descargando modelo (~30 MB)…");
+                }
+                offlineTranslator.downloadLanguageModel(code, false, (okSource, errSource) ->
+                        offlineTranslator.downloadLanguageModel(target, false, (okTarget, errTarget) -> {
+                            downloadButton.setEnabled(true);
+                            if (statusText == null) {
+                                return;
+                            }
+                            if (okSource && okTarget) {
+                                statusText.setText("Modelo descargado. Traducción offline lista.");
+                            } else {
+                                String error = !okSource ? errSource : errTarget;
+                                statusText.setText("No se pudo descargar"
+                                        + (error == null || error.isEmpty() ? "." : ": " + error));
+                            }
+                        }));
+            });
+        }
+    }
+
+    private int indexOfCode(String code) {
+        if (code == null) {
+            return -1;
+        }
+        for (int i = 0; i < languageCodes.size(); i++) {
+            if (languageCodes.get(i).equalsIgnoreCase(code)) {
+                return i;
+            }
+        }
+        String base = code.toLowerCase(java.util.Locale.ROOT).split("[-_]")[0];
+        for (int i = 0; i < languageCodes.size(); i++) {
+            if (languageCodes.get(i).equalsIgnoreCase(base)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void animateVisual(View page) {
         View visual = page.findViewById(R.id.pageVisual);
         if (visual == null || duration == 0L) {
@@ -166,23 +288,11 @@ public class OnboardingActivity extends AppCompatActivity {
             highlightWord(page.findViewById(R.id.demoSentence), "ticket");
             revealInOrder(base + 160L, page.findViewById(R.id.demoPopup));
             revealInOrder(base + 320L, page.findViewById(R.id.demoSavedChip));
-        } else if (index == 2) {
-            View aiCard = page.findViewById(R.id.aiCard);
-            if (aiCard != null) {
-                aiCard.setAlpha(0.6f);
-                aiCard.animate().alpha(1f).setStartDelay(base + 80L).setDuration(duration).start();
-            }
-            revealInOrder(base + 160L, page.findViewById(R.id.aiLine1),
-                    page.findViewById(R.id.aiLine2), page.findViewById(R.id.aiLine3));
-        } else if (index == 3) {
+        } else if (index == PAGES.length - 1) {
             revealInOrder(base + 100L,
                     page.findViewById(R.id.addOption1),
                     page.findViewById(R.id.addOption2),
                     page.findViewById(R.id.addOption3));
-        } else if (index == 4) {
-            drawLine(page.findViewById(R.id.demoProgress), base + 80L, duration + 180L);
-            revealInOrder(base + 260L, page.findViewById(R.id.demoResult));
-            revealInOrder(base + 420L, page.findViewById(R.id.demoSavedChip));
         }
     }
 
@@ -275,5 +385,13 @@ public class OnboardingActivity extends AppCompatActivity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (offlineTranslator != null) {
+            offlineTranslator.closeAll();
+        }
+        super.onDestroy();
     }
 }

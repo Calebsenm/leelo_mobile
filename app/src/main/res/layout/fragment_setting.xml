@@ -66,178 +66,71 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Significados"
+            android:text="Traducción offline"
             android:textColor="?attr/colorOnSurface"
             android:textSize="15sp" />
 
-        <RadioGroup
-            android:id="@+id/modeRadioGroup"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="100% en tu dispositivo con ML Kit. Sin clave API ni internet al traducir."
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Idioma que quieres aprender"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/languageSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:spinnerMode="dialog" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/downloadLanguageButton"
+            style="@style/Widget.Leelo.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
             android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+            android:text="Descargar modelo offline"
+            android:textSize="14sp" />
 
-            <com.google.android.material.radiobutton.MaterialRadioButton
-                android:id="@+id/radioManualMode"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:buttonTint="?attr/colorPrimary"
-                android:text="Manual"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="14sp" />
-
-            <com.google.android.material.radiobutton.MaterialRadioButton
-                android:id="@+id/radioAiMode"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:buttonTint="?attr/colorPrimary"
-                android:text="IA"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="14sp" />
-        </RadioGroup>
-
-        <LinearLayout
-            android:id="@+id/aiSettingsContainer"
+        <TextView
+            android:id="@+id/offlineStatusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:orientation="vertical"
-            android:visibility="gone">
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Proveedor"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Idiomas descargados"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="13sp" />
 
-            <Spinner
-                android:id="@+id/providerSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:spinnerMode="dialog" />
+        <LinearLayout
+            android:id="@+id/downloadedLanguagesContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
 
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/endpointInputLayout"
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:boxStrokeColor="?attr/colorOutline"
-                app:hintTextColor="?attr/colorOnSurfaceVariant">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/endpointInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Endpoint"
-                    android:inputType="textUri"
-                    android:textColor="?attr/colorOnSurface" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="Modelo sugerido"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-
-            <Spinner
-                android:id="@+id/modelSpinner"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:spinnerMode="dialog" />
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:boxStrokeColor="?attr/colorOutline"
-                app:hintTextColor="?attr/colorOnSurfaceVariant">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/modelInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Modelo"
-                    android:inputType="text"
-                    android:textColor="?attr/colorOnSurface" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <TextView
-                android:id="@+id/modelHintText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:boxStrokeColor="?attr/colorOutline"
-                app:endIconMode="password_toggle"
-                app:hintTextColor="?attr/colorOnSurfaceVariant">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/apiKeyInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Clave API"
-                    android:inputType="textPassword"
-                    android:textColor="?attr/colorOnSurface" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/saveAiSettingsButton"
-                style="@style/Widget.Leelo.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="16dp"
-                android:text="Guardar"
-                android:textSize="14sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/testConnectionButton"
-                style="@style/Widget.Leelo.TextButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="Probar conexión"
-                android:textSize="13sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/clearApiKeyButton"
-                style="@style/Widget.Leelo.TextButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="Borrar clave"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/aiStatusText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Elige tu proveedor y pega su clave: Groq, OpenAI u OpenRouter rellenan el endpoint y el modelo por ti. Si usas otro, elige Personalizado. La clave se cifra en este dispositivo y puedes editarla o borrarla."
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
-        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Cada idioma ocupa ~30 MB. Borra los que ya no estudias para liberar espacio. La traducción funciona en modo Enfoque y en modo Extenso."
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
 
         <View
             android:layout_width="match_parent"

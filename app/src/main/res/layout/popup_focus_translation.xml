@@ -35,5 +35,17 @@
             android:layout_marginTop="3dp"
             android:textColor="?attr/colorOnSurface"
             android:textSize="16sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/focusTranslationDownload"
+            style="@style/Widget.Leelo.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="8dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:text="Descargar paquete offline (~30 MB)"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

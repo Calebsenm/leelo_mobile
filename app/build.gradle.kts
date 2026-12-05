@@ -44,8 +44,11 @@ dependencies {
     implementation(libs.activity)
     implementation(libs.constraintlayout)
     implementation(libs.browser)
-    implementation(libs.securityCrypto)
-    
+
+    // ML Kit Translation (traduccion 100% offline en el dispositivo)
+    implementation("com.google.mlkit:translate:17.0.3")
+
+
     // Room database
     implementation("androidx.room:room-runtime:2.6.1")
     annotationProcessor("androidx.room:room-compiler:2.6.1")

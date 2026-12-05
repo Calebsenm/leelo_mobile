@@ -4,67 +4,63 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.ImageView;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
 
 import com.app.leelo.R;
-import com.app.leelo.util.AiDictionaryClient;
-import com.app.leelo.util.AiPreferences;
-import com.app.leelo.util.AiProviders;
-import com.app.leelo.util.AppExecutors;
+import com.app.leelo.util.LanguageCatalog;
+import com.app.leelo.util.OfflineMlKitTranslator;
 import com.app.leelo.util.ThemeManager;
+import com.app.leelo.util.TranslationPreferences;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
-import com.google.android.material.textfield.TextInputEditText;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+/**
+ * Ajustes. La seccion de significados ya no usa IA: traduccion 100% offline con ML Kit.
+ * El usuario elige el idioma a aprender, descarga su paquete y gestiona los modelos descargados.
+ */
 public class SettingFragment extends Fragment {
 
     private ThemeManager themeManager;
-    private AiPreferences aiPrefs;
+    private TranslationPreferences translationPrefs;
+    private OfflineMlKitTranslator offlineTranslator;
+
     private MaterialSwitch darkModeSwitch;
     private ImageView themeIcon;
-    private RadioGroup modeRadioGroup;
-    private View aiSettingsContainer;
-    private Spinner providerSpinner;
-    private Spinner modelSpinner;
-    private View endpointInputLayout;
-    private TextInputEditText endpointInput;
-    private TextInputEditText modelInput;
-    private TextInputEditText apiKeyInput;
-    private TextView modelHintText;
-    private TextView aiStatusText;
-    private MaterialButton testConnectionButton;
-    private MaterialButton clearApiKeyButton;
+
+    private Spinner languageSpinner;
+    private MaterialButton downloadLanguageButton;
+    private TextView offlineStatusText;
+    private LinearLayout downloadedLanguagesContainer;
+
+    private final List<String> languageCodes = new ArrayList<>();
+    private boolean syncingSpinner = false;
 
     @Override
-    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+    public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_setting, container, false);
 
         themeManager = ThemeManager.getInstance(requireContext());
-        aiPrefs = AiPreferences.getInstance(requireContext());
+        translationPrefs = TranslationPreferences.getInstance(requireContext());
+        offlineTranslator = new OfflineMlKitTranslator();
+
         darkModeSwitch = view.findViewById(R.id.darkModeSwitch);
         themeIcon = view.findViewById(R.id.themeIcon);
-        modeRadioGroup = view.findViewById(R.id.modeRadioGroup);
-        aiSettingsContainer = view.findViewById(R.id.aiSettingsContainer);
-        providerSpinner = view.findViewById(R.id.providerSpinner);
-        modelSpinner = view.findViewById(R.id.modelSpinner);
-        endpointInputLayout = view.findViewById(R.id.endpointInputLayout);
-        endpointInput = view.findViewById(R.id.endpointInput);
-        modelInput = view.findViewById(R.id.modelInput);
-        apiKeyInput = view.findViewById(R.id.apiKeyInput);
-        modelHintText = view.findViewById(R.id.modelHintText);
-        aiStatusText = view.findViewById(R.id.aiStatusText);
-        testConnectionButton = view.findViewById(R.id.testConnectionButton);
-        clearApiKeyButton = view.findViewById(R.id.clearApiKeyButton);
+        languageSpinner = view.findViewById(R.id.languageSpinner);
+        downloadLanguageButton = view.findViewById(R.id.downloadLanguageButton);
+        offlineStatusText = view.findViewById(R.id.offlineStatusText);
+        downloadedLanguagesContainer = view.findViewById(R.id.downloadedLanguagesContainer);
 
         darkModeSwitch.setChecked(themeManager.isDarkMode());
         updateIcon(themeManager.isDarkMode());
@@ -73,179 +69,181 @@ public class SettingFragment extends Fragment {
             updateIcon(isChecked);
         });
 
-        boolean aiMode = aiPrefs.isAiMode();
-        RadioButton selected = view.findViewById(aiMode ? R.id.radioAiMode : R.id.radioManualMode);
-        selected.setChecked(true);
-        aiSettingsContainer.setVisibility(aiMode ? View.VISIBLE : View.GONE);
+        setupLanguageSpinner();
+        downloadLanguageButton.setOnClickListener(v -> downloadSelectedLanguage());
 
-        modeRadioGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            boolean isAi = checkedId == R.id.radioAiMode;
-            aiPrefs.setAiMode(isAi);
-            aiSettingsContainer.setVisibility(isAi ? View.VISIBLE : View.GONE);
-            updateAiStatus();
-        });
+        refreshOfflineStatus();
+        refreshDownloadedLanguages();
 
-        endpointInput.setText(aiPrefs.getEndpoint());
-        modelInput.setText(aiPrefs.getModel());
-        apiKeyInput.setText(aiPrefs.getApiKey());
-
-        List<String> labels = new ArrayList<>();
-        for (AiProviders.Preset preset : AiProviders.PRESETS) {
-            labels.add(preset.label);
-        }
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(requireContext(), R.layout.spinner_item, labels);
-        adapter.setDropDownViewResource(R.layout.spinner_item);
-        providerSpinner.setAdapter(adapter);
-        providerSpinner.setSelection(AiProviders.indexForEndpoint(aiPrefs.getEndpoint()));
-        applyPreset(providerSpinner.getSelectedItemPosition(), text(modelInput));
-
-        providerSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View itemView, int position, long id) {
-                applyPreset(position, AiProviders.PRESETS[position].model);
-            }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
-            }
-        });
-
-        view.<MaterialButton>findViewById(R.id.saveAiSettingsButton)
-                .setOnClickListener(v -> saveAiSettings());
-        testConnectionButton.setOnClickListener(v -> testConnection());
-        clearApiKeyButton.setOnClickListener(v -> {
-            aiPrefs.clearApiKey();
-            apiKeyInput.setText("");
-            updateAiStatus();
-        });
-
-        updateAiStatus();
         return view;
     }
 
-    /** Known providers fill in endpoint and model automatically; only Personalizado asks for them. */
-    private void applyPreset(int position, String preferredModel) {
-        AiProviders.Preset preset = AiProviders.PRESETS[position];
-        boolean custom = position == AiProviders.CUSTOM_INDEX;
-        endpointInputLayout.setVisibility(custom ? View.VISIBLE : View.GONE);
-        if (!custom) {
-            endpointInput.setText(preset.endpoint);
-            modelInput.setText(preferredModel);
-        }
-        modelHintText.setText(preset.hint);
-        setupModelSpinner(preset, preferredModel);
-    }
+    private void setupLanguageSpinner() {
+        languageCodes.clear();
+        languageCodes.addAll(LanguageCatalog.supportedCodes());
 
-    private void setupModelSpinner(AiProviders.Preset preset, String selectedModel) {
-        List<String> models = new ArrayList<>();
-        for (String model : preset.models) {
-            models.add(model);
+        List<String> labels = new ArrayList<>();
+        for (String code : languageCodes) {
+            labels.add(LanguageCatalog.label(code));
         }
-        models.add("Otro (escribir ID)");
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(requireContext(), R.layout.spinner_item, models);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(requireContext(), R.layout.spinner_item, labels);
         adapter.setDropDownViewResource(R.layout.spinner_item);
-        modelSpinner.setOnItemSelectedListener(null);
-        modelSpinner.setAdapter(adapter);
+        syncingSpinner = true;
+        languageSpinner.setAdapter(adapter);
 
-        int selection = models.size() - 1;
-        for (int i = 0; i < preset.models.length; i++) {
-            if (preset.models[i].equals(selectedModel)) {
-                selection = i;
-                break;
-            }
+        String saved = translationPrefs.getLearnedLanguage();
+        int selectedIndex = indexOfCode(saved);
+        if (selectedIndex < 0) {
+            selectedIndex = indexOfCode(TranslationPreferences.DEFAULT_LEARNED_LANGUAGE);
         }
-        modelSpinner.setSelection(selection);
+        if (selectedIndex >= 0) {
+            languageSpinner.setSelection(selectedIndex);
+        }
+        syncingSpinner = false;
 
-        modelSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+        languageSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View itemView, int position, long id) {
-                if (position < preset.models.length) {
-                    modelInput.setText(preset.models[position]);
+            public void onItemSelected(AdapterView<?> parent, View itemView, int position, long id) {
+                if (syncingSpinner || position < 0 || position >= languageCodes.size()) {
+                    return;
+                }
+                String code = languageCodes.get(position);
+                if (!code.equalsIgnoreCase(translationPrefs.getLearnedLanguage())) {
+                    translationPrefs.setLearnedLanguage(code);
+                    // Si el destino choca con el origen, se recalcula al resolver.
+                    refreshOfflineStatus();
                 }
             }
 
             @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            public void onNothingSelected(AdapterView<?> parent) {
             }
         });
     }
 
-    private String selectedEndpoint() {
-        if (providerSpinner.getSelectedItemPosition() == AiProviders.CUSTOM_INDEX) {
-            return text(endpointInput);
+    private int indexOfCode(String code) {
+        if (code == null) {
+            return -1;
         }
-        return AiProviders.PRESETS[providerSpinner.getSelectedItemPosition()].endpoint;
+        for (int i = 0; i < languageCodes.size(); i++) {
+            if (languageCodes.get(i).equalsIgnoreCase(code)) {
+                return i;
+            }
+        }
+        // Prueba solo el idioma base (ej. "en-US" -> "en").
+        String base = code.toLowerCase(Locale.ROOT).split("[-_]")[0];
+        for (int i = 0; i < languageCodes.size(); i++) {
+            if (languageCodes.get(i).equalsIgnoreCase(base)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
-    private void saveAiSettings() {
-        String endpoint = selectedEndpoint();
-        String model = text(modelInput);
-        String key = text(apiKeyInput);
-
-        if (endpoint.isEmpty()) {
-            endpointInput.setError("Indica el endpoint");
-            return;
+    private String selectedLanguageCode() {
+        int position = languageSpinner.getSelectedItemPosition();
+        if (position < 0 || position >= languageCodes.size()) {
+            return translationPrefs.getLearnedLanguage();
         }
-        if (model.isEmpty()) {
-            modelInput.setError("Indica un modelo");
-            return;
-        }
-
-        aiPrefs.setEndpoint(endpoint);
-        aiPrefs.setModel(model);
-        aiPrefs.setApiKey(key);
-        updateAiStatus();
+        return languageCodes.get(position);
     }
 
-    private void testConnection() {
-        String key = text(apiKeyInput);
-        if (key.isEmpty()) {
-            aiStatusText.setText("Pega tu clave API antes de probar.");
-            return;
-        }
-        String model = text(modelInput);
-        if (model.isEmpty()) {
-            modelInput.setError("Indica un modelo");
-            return;
-        }
+    /** Descarga el paquete del idioma a aprender + el destino (~30 MB cada uno, una sola vez). */
+    private void downloadSelectedLanguage() {
+        String source = selectedLanguageCode();
+        String target = translationPrefs.getResolvedTargetLanguage();
 
-        String endpoint = selectedEndpoint();
-        if (endpoint.isEmpty()) {
-            endpointInput.setError("Indica el endpoint");
-            return;
-        }
+        translationPrefs.setLearnedLanguage(source);
 
-        aiStatusText.setText("Probando conexión…");
-        testConnectionButton.setEnabled(false);
-        AppExecutors.getInstance().diskIO().execute(() ->
-                AiDictionaryClient.test(key, model, endpoint, (ok, message) -> {
-                    if (isAdded()) {
-                        requireActivity().runOnUiThread(() -> {
-                            aiStatusText.setText(message);
-                            testConnectionButton.setEnabled(true);
-                        });
+        downloadLanguageButton.setEnabled(false);
+        offlineStatusText.setText("Descargando modelo de " + LanguageCatalog.displayName(source) + "…");
+
+        offlineTranslator.downloadLanguageModel(source, false, (okSource, errSource) ->
+                offlineTranslator.downloadLanguageModel(target, false, (okTarget, errTarget) -> {
+                    if (!isAdded()) {
+                        return;
                     }
+                    downloadLanguageButton.setEnabled(true);
+                    if (okSource && okTarget) {
+                        offlineStatusText.setText("Modelo descargado. Traducción offline lista.");
+                    } else {
+                        String error = !okSource ? errSource : errTarget;
+                        offlineStatusText.setText("No se pudo descargar"
+                                + (error == null || error.isEmpty() ? "." : ": " + error));
+                    }
+                    refreshOfflineStatus();
+                    refreshDownloadedLanguages();
                 }));
     }
 
-    private void updateAiStatus() {
-        if (aiPrefs.hasApiKey()) {
-            aiStatusText.setText("Clave guardada y cifrada en este dispositivo.");
-        } else if (aiPrefs.isAiMode()) {
-            aiStatusText.setText("Modo IA activo. Pega tu clave y pulsa Guardar.");
-        } else {
-            aiStatusText.setText("Sin clave guardada. Puedes añadirla cuando actives el modo IA.");
-        }
-        clearApiKeyButton.setEnabled(aiPrefs.hasApiKey());
+    private void refreshOfflineStatus() {
+        String source = translationPrefs.getLearnedLanguage();
+        String target = translationPrefs.getResolvedTargetLanguage();
+        offlineStatusText.setText("Aprender " + LanguageCatalog.displayName(source)
+                + " · traducir a " + LanguageCatalog.displayName(target)
+                + ". Paquetes ~30 MB por idioma, una sola vez.");
     }
 
-    private static String text(TextInputEditText input) {
-        CharSequence value = input.getText();
-        return value == null ? "" : value.toString().trim();
+    /** Gestor de idiomas offline: lista lo instalado y permite borrar para liberar espacio. */
+    private void refreshDownloadedLanguages() {
+        if (downloadedLanguagesContainer == null) {
+            return;
+        }
+        offlineTranslator.getDownloadedLanguages(codes -> {
+            if (!isAdded()) {
+                return;
+            }
+            downloadedLanguagesContainer.removeAllViews();
+            if (codes.isEmpty()) {
+                TextView empty = new TextView(requireContext());
+                empty.setText("No hay paquetes descargados todavía.");
+                empty.setTextSize(12f);
+                downloadedLanguagesContainer.addView(empty);
+                return;
+            }
+            for (String code : codes) {
+                LinearLayout row = new LinearLayout(requireContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(0, 12, 0, 12);
+
+                TextView label = new TextView(requireContext());
+                label.setText(LanguageCatalog.label(code));
+                label.setTextSize(14f);
+                LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                label.setLayoutParams(labelParams);
+
+                MaterialButton delete = new MaterialButton(requireContext());
+                delete.setText("Eliminar");
+                delete.setTextSize(12f);
+                delete.setOnClickListener(v -> {
+                    delete.setEnabled(false);
+                    offlineTranslator.deleteLanguageModel(code, (ok, err) -> {
+                        if (isAdded()) {
+                            refreshDownloadedLanguages();
+                            refreshOfflineStatus();
+                        }
+                    });
+                });
+
+                row.addView(label);
+                row.addView(delete);
+                downloadedLanguagesContainer.addView(row);
+            }
+        });
     }
 
     private void updateIcon(boolean isDark) {
         themeIcon.setImageResource(isDark ? R.drawable.ic_sun : R.drawable.ic_moon);
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (offlineTranslator != null) {
+            offlineTranslator.closeAll();
+        }
     }
 }
