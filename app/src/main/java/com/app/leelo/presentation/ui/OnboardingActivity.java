@@ -21,6 +21,9 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.app.leelo.R;
 import com.app.leelo.util.LanguageCatalog;
@@ -75,6 +78,7 @@ public class OnboardingActivity extends AppCompatActivity {
         offlineTranslator = new OfflineMlKitTranslator();
 
         setContentView(R.layout.activity_onboarding);
+        applySystemBarInsets(findViewById(R.id.onboardingRoot));
         duration = Settings.Global.getFloat(getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ? 0L : 130L;
 
@@ -358,6 +362,29 @@ public class OnboardingActivity extends AppCompatActivity {
         if (pageIndicator != null) {
             pageIndicator.setText((index + 1) + " de " + PAGES.length);
         }
+    }
+
+    /** Suma los insets de las barras del sistema al padding original de la pantalla. */
+    private void applySystemBarInsets(View root) {
+        if (root == null) {
+            return;
+        }
+        final int baseLeft = root.getPaddingLeft();
+        final int baseTop = root.getPaddingTop();
+        final int baseRight = root.getPaddingRight();
+        final int baseBottom = root.getPaddingBottom();
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(
+                    baseLeft + systemBars.left,
+                    baseTop + systemBars.top,
+                    baseRight + systemBars.right,
+                    baseBottom + systemBars.bottom
+            );
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     private int dp(int value) {
